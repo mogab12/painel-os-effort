@@ -111,6 +111,20 @@ Uma vez por mês (dia 1º, às 2h; `SNAPSHOT_CRON` no `.env`) o sistema guarda u
 
 **Espaço.** O banco ocupa cerca de 8 MB e cresce uns 0,5 MB por mês (umas 300 OS fechadas novas). Cada mês guardado ocupa cerca de 40 MB em `dados/snapshots/AAAA-MM/`, quase tudo o zip das pastas; como só ficam dois meses, o total fica perto de 90 MB. As planilhas de `atual/` somam cerca de 3 MB e são sobrescritas.
 
+## Indicadores gerenciais mensais (em teste)
+
+Relatório mensal com indicadores de execução (preventivas e corretivas), tempos, falhas, custos, disponibilidade estimada e qualidade do dado, mais rankings (equipamentos e modelos com mais falhas, causas, onde as OS ficam paradas e candidatos à substituição). É calculado só com o que o registro mensal já guarda; não acessa o Effort.
+
+Enquanto está em teste, roda só à mão e **nunca escreve no banco de produção**: copia `dados/painel.db` (aberto só para leitura) para `dados/teste/painel_teste.db` e grava ali os indicadores e o Excel do mês.
+
+```bash
+python -m painel.indicadores --teste                  # 12 meses; relatório do último mês completo
+python -m painel.indicadores --teste --meses 24 --ref 2026-10
+INDICADORES_TESTE=true streamlit run app.py           # mostra a aba "Indicadores (teste)"
+```
+
+Metas e parâmetros (tolerância da preventiva, janela de reincidência, custo-hora, TAGs coletivas, pesos da substituição) ficam em `indicadores.yaml`. As definições de cada indicador estão na aba "Definições" do Excel.
+
 ## Manutenção
 
 | Situação | O que fazer |

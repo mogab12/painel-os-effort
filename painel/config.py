@@ -67,3 +67,8 @@ SMTP_SENHA = env("SMTP_SENHA", "")
 SMTP_REMETENTE = env("SMTP_REMETENTE", "") or SMTP_USUARIO
 SMTP_SEGURANCA = env("SMTP_SEGURANCA", "starttls")      # starttls (587), ssl (465) ou nenhuma (relay interno)
 PAINEL_URL = env("PAINEL_URL", "")                      # link para o painel no e-mail
+
+# indicadores gerenciais mensais (painel/indicadores.py) — EM TESTE: só rodam com --teste e gravam num banco separado
+INDICADORES_TESTE = env_bool("INDICADORES_TESTE", False)   # mostra a aba "Indicadores (teste)" no painel
+INDICADORES = Path(env("INDICADORES", str(RAIZ / "indicadores.yaml")))
+BANCO_TESTE = Path(env("BANCO_TESTE", str(BANCO.parent / "teste" / "painel_teste.db")))

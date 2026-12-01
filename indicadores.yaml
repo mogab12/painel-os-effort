@@ -1,0 +1,48 @@
+# Indicadores gerenciais mensais (painel/indicadores.py) — VERSÃO DE TESTE.
+# Edite aqui; não precisa mexer no código. As metas são sugestões iniciais: ajustar com a gestão.
+
+metas:
+  cumprimento_preventivas: {valor: 0.95, sentido: maior}     # preventivas fechadas até o vencimento
+  backlog_corretivas: {valor: 120, sentido: menor}
+  tempo_primeiro_atendimento_h: {valor: 24, sentido: menor}  # mediana, horas
+  tempo_reparo_mediana_d: {valor: 7, sentido: menor}          # mediana, dias
+  reincidencia: {valor: 0.10, sentido: menor}
+  disponibilidade_estimada: {valor: 0.97, sentido: maior}
+  qual_parada: {valor: 0.80, sentido: maior}                  # corretivas com parada e retorno preenchidos
+  qual_causa: {valor: 0.95, sentido: maior}
+  cobertura_plano: {valor: 0.90, sentido: maior}
+
+# prazo para a preventiva ser fechada, contado da abertura (o Effort abre a OS pelo plano)
+preventiva_tolerancia_dias: 30
+
+# corretiva no mesmo equipamento até N dias depois de fechar a anterior conta como reincidência
+reincidencia_dias: 30
+
+# TAGs coletivas (uma TAG para vários itens, ex. FLUXO2-0001 "fluxômetro O2 - diversos") não são um equipamento:
+# ficam fora da reincidência, dos rankings e da substituição. Conta como coletiva a TAG cujo nome contém um destes
+# termos, a que teve OS em pelo menos N setores, ou a listada aqui. (codigos_genericos de regras.yaml também.)
+tags_coletivas:
+  termos: [DIVERSOS, GENERICO]
+  min_setores: 5
+  incluir: []
+
+# o Effort grava as horas dos técnicos sem valor; mão de obra = horas x este valor (0 = não calcula)
+custo_hora_tecnico: 0
+
+# disponibilidade estimada: só equipamentos ativos com estas criticidades
+criticidades_disponibilidade: [ALTA]
+
+# causas que indicam problema de uso (orientam treinamento)
+causas_de_uso: [ERRO OPERACIONAL, FALHA HUMANA]
+
+# rankings (top equipamentos, modelos e candidatos à substituição)
+janela_ranking_meses: 12
+ranking_tamanho: 15
+modelo_min_equipamentos: 3      # modelos com menos equipamentos ativos ficam fora do ranking por taxa
+
+# pontuação para substituição: cada critério vira percentil (0 a 1) e é somado com estes pesos
+substituicao_pesos:
+  corretivas: 0.4
+  custo: 0.3
+  reincidencias: 0.2
+  criticidade: 0.1
