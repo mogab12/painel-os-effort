@@ -53,3 +53,17 @@ SNAPSHOT_MANTER = int(env("SNAPSHOT_MANTER", "2"))  # registros guardados; no se
 
 # vazio = sem senha
 SENHA_PAINEL = env("SENHA_PAINEL", "")
+
+# avisos por e-mail de pendências expiradas (painel/emails.py); regras em emails.yaml, endereços em destinatarios.yaml
+EMAIL_ATIVO = env_bool("EMAIL_ATIVO", False)            # o agendador só envia com isto ligado
+EMAIL_CRON = env("EMAIL_CRON", "30 7 * * 1-5")           # depois da coleta das 7h
+EMAIL_TESTE = env("EMAIL_TESTE", "")                    # preenchido: tudo vai só para este endereço
+EMAILS = Path(env("EMAILS", str(RAIZ / "emails.yaml")))
+DESTINATARIOS = Path(env("DESTINATARIOS", str(RAIZ / "destinatarios.yaml")))
+SMTP_HOST = env("SMTP_HOST", "")
+SMTP_PORTA = int(env("SMTP_PORTA", "587"))
+SMTP_USUARIO = env("SMTP_USUARIO", "")
+SMTP_SENHA = env("SMTP_SENHA", "")
+SMTP_REMETENTE = env("SMTP_REMETENTE", "") or SMTP_USUARIO
+SMTP_SEGURANCA = env("SMTP_SEGURANCA", "starttls")      # starttls (587), ssl (465) ou nenhuma (relay interno)
+PAINEL_URL = env("PAINEL_URL", "")                      # link para o painel no e-mail

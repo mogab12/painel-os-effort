@@ -1,0 +1,9 @@
+# Copie para destinatarios.yaml (fica fora do Git) e preencha.
+# Técnicos: o nome exatamente como aparece no Effort (campo Responsável).
+tecnicos:
+  "NOME COMPLETO DO TECNICO": tecnico@exemplo.br
+
+# Grupos usados em emails.yaml (campo "para")
+grupos:
+  compras: [compras@exemplo.br]
+  chefia: [chefia.meh@exemplo.br]

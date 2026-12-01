@@ -1,0 +1,23 @@
+# Avisos por e-mail de pendências com prazo expirado (painel/emails.py).
+# Cada destinatário recebe no máximo um e-mail por dia, com todas as OS dele que batem com a regra.
+# Os endereços ficam em destinatarios.yaml, fora do Git (modelo: destinatarios.example.yaml).
+#
+# para:            tecnico (o técnico responsável pela OS) ou o nome de um grupo de destinatarios.yaml
+# depende_de:      grupos de regras.yaml ("MEH", "Suprimentos / financeiro", "Fornecedor / terceiros"...) ou "todos"
+# expirada_ha_dias: só entram pendências vencidas há pelo menos tantos dias (0 = assim que vencem)
+
+avisos:
+  - nome: "Suas OS com pendência vencida"
+    para: tecnico
+    depende_de: ["MEH"]
+    expirada_ha_dias: 0
+
+  - nome: "Pendências de compras e financeiro vencidas"
+    para: compras
+    depende_de: ["Suprimentos / financeiro"]
+    expirada_ha_dias: 7
+
+  - nome: "Resumo: pendências vencidas há mais de 30 dias"
+    para: chefia
+    depende_de: todos
+    expirada_ha_dias: 30

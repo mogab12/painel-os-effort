@@ -32,7 +32,12 @@ def main():
                    id="coleta", max_instances=1, coalesce=True, misfire_grace_time=3600)
     agenda.add_job(_fotografia_agendada, CronTrigger.from_crontab(config.SNAPSHOT_CRON, timezone=config.FUSO),
                    id="fotografia", max_instances=1, coalesce=True, misfire_grace_time=6 * 3600)
-    log.info("Agendador iniciado: coletas '%s', registro mensal '%s' (%s).", config.AGENDA_CRON, config.SNAPSHOT_CRON, config.FUSO)
+    if config.EMAIL_ATIVO:
+        from .emails import executar as enviar_emails
+        agenda.add_job(enviar_emails, CronTrigger.from_crontab(config.EMAIL_CRON, timezone=config.FUSO),
+                       id="emails", max_instances=1, coalesce=True, misfire_grace_time=3600)
+    log.info("Agendador iniciado: coletas '%s', registro mensal '%s', e-mails %s (%s).", config.AGENDA_CRON,
+             config.SNAPSHOT_CRON, f"'{config.EMAIL_CRON}'" if config.EMAIL_ATIVO else "desligados", config.FUSO)
     agenda.start()
 
 

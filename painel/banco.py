@@ -56,6 +56,10 @@ CREATE TABLE IF NOT EXISTS os_detalhe (
     lido_em TEXT, versao INTEGER,
     aberta INTEGER                 -- 1: lida enquanto a OS estava aberta (é relida a cada registro e quando fechar)
 );
+CREATE TABLE IF NOT EXISTS emails_enviados (   -- avisos de pendência expirada (painel/emails.py)
+    id INTEGER PRIMARY KEY AUTOINCREMENT, data TEXT, enviado_em TEXT, regra TEXT, destino TEXT, para TEXT,
+    itens INTEGER, status TEXT, erro TEXT       -- status: enviado | teste | erro | sem endereço
+);
 CREATE TABLE IF NOT EXISTS os_abertas (   -- OS abertas e pendentes no último registro mensal (substituída a cada um)
     os TEXT PRIMARY KEY, tag TEXT, equipamento TEXT, setor TEXT, tipo TEXT, situacao TEXT, abertura TEXT,
     fechamento TEXT, id_effort TEXT, lido_em TEXT
@@ -321,6 +325,21 @@ class Banco:
         with sqlite3.connect(self.caminho, timeout=30) as c:   # devolve o espaço ao disco
             c.execute("VACUUM")
         return mantidas
+
+    def registrar_email(self, data: dt.date, regra: str, destino: str, para: str, itens: int, status: str, erro: str = ""):
+        with self._con() as c:
+            c.execute("INSERT INTO emails_enviados (data, enviado_em, regra, destino, para, itens, status, erro) "
+                      "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (data.isoformat(), agora(), regra, destino, para, itens, status, erro))
+
+    def email_enviado(self, data: dt.date, regra: str, destino: str, teste: bool) -> bool:
+        """Já foi um e-mail desta regra para este destino hoje? Envios de teste não contam para os reais."""
+        with self._con() as c:
+            return c.execute("SELECT 1 FROM emails_enviados WHERE data=? AND regra=? AND destino=? AND status=?",
+                             (data.isoformat(), regra, destino, "teste" if teste else "enviado")).fetchone() is not None
+
+    def emails(self, limite: int = 200) -> pd.DataFrame:
+        with self._con() as c:
+            return pd.read_sql_query("SELECT * FROM emails_enviados ORDER BY id DESC LIMIT ?", c, params=(limite,))
 
     def snapshots(self) -> pd.DataFrame:
         with self._con() as c:
