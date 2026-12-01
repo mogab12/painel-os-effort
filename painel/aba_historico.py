@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import functools
 import io
 import json
 from pathlib import Path
@@ -30,11 +31,6 @@ def _ler(caminho: str, snapshot_id: int):
     b = Banco(caminho)
     cad = {e: b.cadastro(e, incluir_removidos=True) for e in COLUNAS_SNAPSHOT}
     return cad, b.mudancas(), b.tabela("os_detalhe"), b.tabela("os_atividades")
-
-
-@st.cache_data(show_spinner=False, max_entries=2)
-def _ler_arquivo(caminho: str, mtime: float) -> bytes:
-    return Path(caminho).read_bytes()
 
 
 def _xlsx(df: pd.DataFrame) -> bytes:
@@ -81,7 +77,7 @@ def aba_historico(banco: Banco, alertas_yaml: Path):
     c1, c2 = st.columns([2, 1])
     if zips:
         z = zips[-1]
-        c1.download_button(f"Baixar pastas ({z.stat().st_size / 1e6:.0f} MB, {z.parent.name})", _ler_arquivo(str(z), z.stat().st_mtime),
+        c1.download_button(f"Baixar pastas ({z.stat().st_size / 1e6:.0f} MB, {z.parent.name})", z.read_bytes,
                            file_name=z.name, mime="application/zip", key="h-zip", type="primary", icon=":material/folder_zip:")
     else:
         c1.caption("O zip é gerado no fim de cada registro mensal.")
@@ -106,14 +102,14 @@ def aba_historico(banco: Banco, alertas_yaml: Path):
         campos = {"Situação": "situacao", "Criticidade": "criticidade", "Prioridade": "prioridade", "Plano": "tem_plano",
                   "Contrato": "tem_contrato", "Nº de série": "numero_serie", "Patrimônio": "patrimonio",
                   "Registrado desde": "desde"}
-        st.dataframe(pd.DataFrame([{k: e[v] for k, v in campos.items()}]), hide_index=True, use_container_width=True)
+        st.dataframe(pd.DataFrame([{k: e[v] for k, v in campos.items()}]), hide_index=True, width="stretch")
 
         hist = mudancas[(mudancas["cadastro"] == "equipamentos") & (mudancas["chave"] == tag) & (mudancas["tipo"] != "entrou")]
         if not hist.empty:
             st.markdown("**Mudanças no cadastro**")
             st.dataframe(hist.assign(tipo=hist["tipo"].map(TIPOS))[["referencia", "tipo", "campo", "antes", "depois"]]
                          .rename(columns={"referencia": "Mês", "tipo": "O quê", "campo": "Campo", "antes": "Antes", "depois": "Depois"}),
-                         hide_index=True, use_container_width=True)
+                         hide_index=True, width="stretch")
 
         oss = cad["os_fechadas"][cad["os_fechadas"]["tag"] == tag].merge(detalhe, on="os", how="left", suffixes=("", "_d"))
         st.markdown(f"**OS fechadas: {len(oss)}**")
@@ -122,7 +118,7 @@ def aba_historico(banco: Banco, alertas_yaml: Path):
             vis = oss[["os", "tipo", "abertura", "fechamento", "responsavel", "custo_total"]].rename(columns={
                 "os": "OS", "tipo": "Tipo", "abertura": "Abertura", "fechamento": "Fechamento",
                 "responsavel": "Responsável", "custo_total": "Custo (R$)"})
-            st.dataframe(vis.fillna(""), hide_index=True, use_container_width=True)
+            st.dataframe(vis.fillna(""), hide_index=True, width="stretch")
             ids = set(oss["os"])
             gastos = atividades[atividades["os"].isin(ids) & (atividades["valor_total"].fillna("") != "")]
             if not gastos.empty:
@@ -132,7 +128,7 @@ def aba_historico(banco: Banco, alertas_yaml: Path):
                              [["os", "data", "tipo", "descricao", "quantidade", "valor_unitario", "valor_total"]]
                              .rename(columns={"os": "OS", "data": "Data", "tipo": "Item", "descricao": "Descrição",
                                               "quantidade": "Qtd.", "valor_unitario": "Valor (R$)", "valor_total": "Total (R$)"}),
-                             hide_index=True, use_container_width=True)
+                             hide_index=True, width="stretch")
             escolhida = st.selectbox("Atividades da OS", list(oss["os"]), index=None, placeholder="Escolha uma OS para ver as atividades",
                                      key="h-os", label_visibility="collapsed")
             if escolhida:
@@ -145,7 +141,7 @@ def aba_historico(banco: Banco, alertas_yaml: Path):
                                  .rename(columns={"data": "Data", "tipo": "Atividade", "descricao": "Descrição",
                                                   "fechada_em": "Pendência fechada em", "causa": "Causa",
                                                   "quantidade": "Qtd.", "valor_total": "Total (R$)"}),
-                                 hide_index=True, use_container_width=True)
+                                 hide_index=True, width="stretch")
 
     # ------------------------------------------------------------------ mudanças do mês
     st.subheader("Mudanças por mês")
@@ -161,13 +157,13 @@ def aba_historico(banco: Banco, alertas_yaml: Path):
     resumo = (doc.drop_duplicates(["cadastro", "chave", "tipo"]).groupby(["cadastro", "tipo"]).size()
               .unstack(fill_value=0).reindex(columns=list(TIPOS), fill_value=0))
     resumo.index = [NOMES.get(i, i) for i in resumo.index]
-    c2.dataframe(resumo.rename(columns=TIPOS), use_container_width=True)
+    c2.dataframe(resumo.rename(columns=TIPOS), width="stretch")
     qual = st.radio("Cadastro", list(NOMES), format_func=NOMES.get, horizontal=True, key="h-cad-mud",
                     label_visibility="collapsed")
     d = doc[doc["cadastro"] == qual]
     st.dataframe(d.assign(tipo=d["tipo"].map(TIPOS))[["tipo", "chave", "campo", "antes", "depois"]]
                  .rename(columns={"tipo": "O quê", "chave": "Chave", "campo": "Campo", "antes": "Antes", "depois": "Depois"}),
-                 hide_index=True, use_container_width=True, height=min(420, 38 + 35 * max(len(d), 1)))
+                 hide_index=True, width="stretch", height=min(420, 38 + 35 * max(len(d), 1)))
 
     # ------------------------------------------------------------------ relatórios
     st.subheader("Relatórios")
@@ -180,17 +176,17 @@ def aba_historico(banco: Banco, alertas_yaml: Path):
     t1, t2 = st.tabs([f"Contratos ({len(rel_c)})", f"Qualidade do cadastro ({len(rel_q)})"])
     with t1:
         st.dataframe(rel_c.rename(columns={"chave": "Contrato / TAG", "descricao": "Descrição", "problema": "Problema"}),
-                     hide_index=True, use_container_width=True)
-        st.download_button("Baixar relatório de contratos (.xlsx)", _xlsx(rel_c), file_name="relatorio_contratos.xlsx", key="h-dl-rc")
+                     hide_index=True, width="stretch")
+        st.download_button("Baixar relatório de contratos (.xlsx)", functools.partial(_xlsx, rel_c), file_name="relatorio_contratos.xlsx", key="h-dl-rc")
     with t2:
         resumo_q = rel_q.groupby(["cadastro", "problema"]).size().reset_index(name="quantidade")
         resumo_q["problema"] = resumo_q["problema"].str.replace(r"Fornecedor com contrato sem .*", "Fornecedor com contrato sem CNPJ ou telefone", regex=True)
         st.dataframe(resumo_q.groupby(["cadastro", "problema"], as_index=False)["quantidade"].sum()
                      .rename(columns={"cadastro": "Cadastro", "problema": "Problema", "quantidade": "Quantidade"}),
-                     hide_index=True, use_container_width=True)
+                     hide_index=True, width="stretch")
         st.dataframe(rel_q.rename(columns={"cadastro": "Cadastro", "chave": "Chave", "descricao": "Descrição", "problema": "Problema"}),
-                     hide_index=True, use_container_width=True, height=360)
-        st.download_button("Baixar relatório de qualidade (.xlsx)", _xlsx(rel_q), file_name="relatorio_qualidade.xlsx", key="h-dl-rq")
+                     hide_index=True, width="stretch", height=360)
+        st.download_button("Baixar relatório de qualidade (.xlsx)", functools.partial(_xlsx, rel_q), file_name="relatorio_qualidade.xlsx", key="h-dl-rq")
 
     # ------------------------------------------------------------------ cadastros completos
     st.subheader("Cadastros")
@@ -198,13 +194,13 @@ def aba_historico(banco: Banco, alertas_yaml: Path):
                     label_visibility="collapsed")
     incluir = st.toggle("Incluir o que já saiu do Effort", key="h-removidos")
     tab = cad[qual] if incluir else cad[qual][cad[qual]["ate"].isna()].drop(columns="ate")
-    st.dataframe(tab, hide_index=True, use_container_width=True, height=420)
+    st.dataframe(tab, hide_index=True, width="stretch", height=420)
     c1, c2, c3 = st.columns(3)
-    c1.download_button(f"Baixar {NOMES[qual].lower()} (.xlsx)", _xlsx(tab), file_name=f"{qual}.xlsx", key="h-dl-cad")
-    c2.download_button("Baixar detalhe das OS (.xlsx)", _xlsx(detalhe), file_name="os_detalhe.xlsx", key="h-dl-det")
-    c3.download_button("Baixar atividades das OS (.xlsx)", _xlsx(atividades), file_name="os_atividades.xlsx", key="h-dl-ativ")
+    c1.download_button(f"Baixar {NOMES[qual].lower()} (.xlsx)", functools.partial(_xlsx, tab), file_name=f"{qual}.xlsx", key="h-dl-cad")
+    c2.download_button("Baixar detalhe das OS (.xlsx)", functools.partial(_xlsx, detalhe), file_name="os_detalhe.xlsx", key="h-dl-det")
+    c3.download_button("Baixar atividades das OS (.xlsx)", functools.partial(_xlsx, atividades), file_name="os_atividades.xlsx", key="h-dl-ativ")
 
     with st.expander("Registros mensais (log)"):
         st.dataframe(snaps[["referencia", "inicio", "fim", "status", "origem"]].rename(columns={
             "referencia": "Referência", "inicio": "Início", "fim": "Fim", "status": "Situação", "origem": "Origem"}),
-            hide_index=True, use_container_width=True)
+            hide_index=True, width="stretch")

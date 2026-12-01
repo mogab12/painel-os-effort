@@ -16,7 +16,7 @@ Não depende de nenhuma licença pessoal nem de um navegador aberto: roda num se
 - **`regras.yaml`** diz, para cada pendência, quem precisa agir, quão fácil é resolver e qual a ação sugerida. **Para mudar a classificação, edite este arquivo**; não precisa mexer no código. Pendências novas que nenhuma regra reconhece aparecem num aviso no topo do painel.
 - **`painel/regras.py`** aplica as regras: idade da OS, facilidade, duplicidade (mais de uma OS aberta do mesmo tipo no mesmo equipamento; corretiva + preventiva não conta) e prioridade.
 - **`painel/banco.py`** guarda cada coleta no SQLite (`dados/painel.db`). Com isso o painel mostra a evolução do backlog ao longo dos dias.
-- **`app.py`** é o painel: aba "Visão geral" e uma aba por responsável, com as OS da mais fácil para a mais difícil.
+- **`app.py`** é a entrada do painel (senha, estilo e o menu do topo). Cada parte é uma página em `paginas/`: **Fila de OS** (`fila.py`: "Visão geral" e uma aba por responsável, com as OS da mais fácil para a mais difícil), **Histórico do Effort** (`historico.py`) e **Indicadores** (`indicadores.py`, só com `INDICADORES_TESTE=true`). Só a página aberta é processada; os arquivos para baixar são gerados no clique.
 - **`painel/agendador.py`** dispara a coleta nos horários de `AGENDA_CRON`.
 
 ## Antes de tudo: o usuário do Effort
