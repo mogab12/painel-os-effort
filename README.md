@@ -118,10 +118,12 @@ Relatório mensal com indicadores de execução (preventivas e corretivas), temp
 Enquanto está em teste, roda só à mão e **nunca escreve no banco de produção**: copia `dados/painel.db` (aberto só para leitura) para `dados/teste/painel_teste.db` e grava ali os indicadores e o Excel do mês.
 
 ```bash
-python -m painel.indicadores --teste                  # 12 meses; relatório do último mês completo
-python -m painel.indicadores --teste --meses 24 --ref 2026-10
+python -m painel.indicadores --teste                  # 24 meses; relatório do último mês completo
+python -m painel.indicadores --teste --meses 36 --ref 2026-10
 INDICADORES_TESTE=true streamlit run app.py           # mostra a aba "Indicadores (teste)"
 ```
+
+Cada indicador aparece com a comparação com o mês anterior e com a média dos 12 meses anteriores (azul = melhorou, laranja = piorou, já considerando se subir é bom ou ruim), um mapa mês a mês de quando ficou melhor ou pior que a média e o gráfico de evolução com a variação de cada mês.
 
 Metas e parâmetros (tolerância da preventiva, janela de reincidência, custo-hora, TAGs coletivas, pesos da substituição) ficam em `indicadores.yaml`. As definições de cada indicador estão na aba "Definições" do Excel.
 

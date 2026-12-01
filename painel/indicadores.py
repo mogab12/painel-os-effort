@@ -5,8 +5,8 @@ dados/teste/painel_teste.db, calcula os indicadores a partir do que o registro m
 detalhe e atividades das OS, OS abertas, equipamentos e contratos) e grava ali as tabelas kpi_mensal e
 kpi_ranking, mais o relatório do mês em Excel. Parâmetros e metas em indicadores.yaml.
 
-    python -m painel.indicadores --teste                 # últimos 12 meses, relatório do último mês completo
-    python -m painel.indicadores --teste --meses 24 --ref 2026-10
+    python -m painel.indicadores --teste                 # últimos 24 meses, relatório do último mês completo
+    python -m painel.indicadores --teste --meses 36 --ref 2026-10
 """
 from __future__ import annotations
 
@@ -577,7 +577,8 @@ def executar(origem: Path, destino: Path, pasta: Path, meses: int, ref: str | No
 def main():
     ap = argparse.ArgumentParser(description="Indicadores gerenciais mensais (versão de teste).")
     ap.add_argument("--teste", action="store_true", help="obrigatório enquanto a funcionalidade está em teste")
-    ap.add_argument("--meses", type=int, default=12, help="quantos meses calcular (padrão 12)")
+    ap.add_argument("--meses", type=int, default=24,
+                    help="quantos meses calcular (padrão 24: a comparação com a média usa os 12 anteriores)")
     ap.add_argument("--ref", help="mês do relatório, AAAA-MM (padrão: último mês completo)")
     ap.add_argument("--origem", type=Path, default=config.BANCO, help="banco de produção (lido, nunca alterado)")
     a = ap.parse_args()

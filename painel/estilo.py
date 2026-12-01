@@ -9,6 +9,8 @@ PALETA = {
     "quem": ["#5A78B0", "#C99A3B", "#A0628A", "#8F887C"],
     "fac": ["#6E9443", "#5A78B0", "#B5AD9F"],
     "idade": ["#A3B4D6", "#7590C2", "#45619A", "#C8573B"],
+    # comparação (indicadores): validados para daltonismo nos temas claro e escuro
+    "melhor": "#4A78C2", "pior": "#D2693A", "neutro_cmp": "#E3DDD2",
 }
 
 
@@ -65,6 +67,43 @@ h3 { font-size: 1.15rem; }
 [data-testid="stTabs"] [role="tab"][aria-selected="true"] p { font-weight: 700; color: #fff; }
 [data-testid="stTabs"] [role="tab"]:first-child { margin-right: .75rem; }
 [data-testid="stTabs"] [role="tab"]:last-child { margin-left: .75rem; }
+
+/* menu do topo: uma página por parte do app; maior que as abas dos técnicos, que ficam dentro da Fila */
+header[data-testid="stHeader"] { border-bottom: 1px solid var(--linha); }
+[data-testid="stTopNavLinkContainer"] { margin-right: .5rem; }
+[data-testid="stTopNavLink"] { height: auto !important; min-height: 2.75rem; padding: .45rem 1.2rem !important;
+  border-radius: 6px; border: 1px solid color-mix(in srgb, currentColor 30%%, transparent);
+  background: color-mix(in srgb, currentColor 5%%, transparent); transition: background-color .15s ease; }
+[data-testid="stTopNavLink"]:hover { background: color-mix(in srgb, currentColor 12%%, transparent); }
+[data-testid="stTopNavLink"] span[label], [data-testid="stTopNavLink"] span[label] * { font-size: 1.08rem !important;
+  font-weight: 600 !important; }
+[data-testid="stTopNavLink"] [data-testid="stIconMaterial"] { font-size: 1.35rem !important; }
+[data-testid="stTopNavLink"][aria-current="page"] { background: %(destaque_aba)s; border-color: %(destaque_aba)s; }
+[data-testid="stTopNavLink"][aria-current="page"] * { color: #fff !important; }
+
+/* cartões de indicador: valor, comparação com o mês anterior e com a média, e a linha dos últimos meses */
+.kpis { display: grid; grid-template-columns: repeat(auto-fill, minmax(255px, 1fr)); gap: 1rem 1.25rem; margin: .4rem 0 .6rem; }
+.kpi { border-top: 2px solid currentColor; padding-top: .55rem; min-width: 0; }
+.kpi-nome { font-size: .92rem; line-height: 1.25; min-height: 2.3em; display: flex; justify-content: space-between; gap: .5rem; }
+.kpi-meta { font-size: .78rem; white-space: nowrap; opacity: .8; align-self: flex-start; padding: 0 .35rem;
+  border: 1px solid color-mix(in srgb, currentColor 35%%, transparent); border-radius: 3px; }
+.kpi-meta.fora { opacity: 1; font-weight: 700; border-color: %(pior)s; }
+.kpi-linha { display: flex; align-items: flex-end; justify-content: space-between; gap: .6rem; margin: .1rem 0 .35rem; }
+.kpi-valor { font-family: 'Source Serif 4', Georgia, serif; font-weight: 600; font-size: 1.9rem; line-height: 1.1; white-space: nowrap; }
+.kpi svg { flex: none; overflow: visible; }
+.kpi-chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+.chip { display: inline-flex; align-items: baseline; gap: .3rem; font-size: .82rem; padding: .1rem .45rem; border-radius: 3px;
+  background: color-mix(in srgb, currentColor 7%%, transparent); white-space: nowrap; }
+.chip b { font-weight: 700; }
+.chip i { font-style: normal; font-weight: 700; }
+.chip small { opacity: .75; font-size: .78rem; }
+.chip.melhor { background: color-mix(in srgb, %(melhor)s 16%%, transparent); }
+.chip.melhor i { color: %(melhor)s; }
+.chip.pior { background: color-mix(in srgb, %(pior)s 16%%, transparent); }
+.chip.pior i { color: %(pior)s; }
+.leg-cmp { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; font-size: .88rem; margin: .2rem 0 .8rem; align-items: center; }
+.leg-cmp span { display: inline-flex; align-items: center; gap: .4rem; }
+.leg-cmp i { width: 22px; height: 12px; border-radius: 2px; flex: none; }
 
 /* botões */
 .stButton > button, .stDownloadButton > button { border-radius: 3px; font-weight: 600; }
