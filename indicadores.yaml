@@ -2,24 +2,49 @@
 # Edite aqui; não precisa mexer no código. As metas são sugestões iniciais: ajustar com a gestão.
 
 metas:
-  cumprimento_preventivas: {valor: 0.95, sentido: maior}     # preventivas fechadas até o vencimento
+  disponibilidade_estimada: {valor: 0.97, sentido: maior}     # críticos
+  mttr_d: {valor: 7, sentido: menor}                          # média do tempo de restabelecimento, dias
+  cumprimento_preventivas: {valor: 0.95, sentido: maior}
+  cumprimento_preventivas_3m: {valor: 0.95, sentido: maior}
   backlog_corretivas: {valor: 120, sentido: menor}
-  tempo_primeiro_atendimento_h: {valor: 24, sentido: menor}  # mediana, horas
-  tempo_reparo_mediana_d: {valor: 7, sentido: menor}          # mediana, dias
   reincidencia: {valor: 0.10, sentido: menor}
-  disponibilidade_estimada: {valor: 0.97, sentido: maior}
+  tempo_resposta_h: {valor: 24, sentido: menor}               # média, horas
+  mantenabilidade: {valor: 0.80, sentido: maior}              # restabelecidas dentro de prazo_restabelecimento_dias
+  fluxo_os: {valor: 1.0, sentido: maior}                      # fechadas ÷ abertas
   qual_parada: {valor: 0.80, sentido: maior}                  # corretivas com parada e retorno preenchidos
   qual_causa: {valor: 0.95, sentido: maior}
   cobertura_plano: {valor: 0.90, sentido: maior}
 
+# o que a página de indicadores mostra
+painel:
+  # cartões e mapa usam só estes (ids da lista INDICADORES de painel/indicadores.py); os demais ficam no detalhe
+  principais:
+    - disponibilidade_estimada      # disponibilidade dos críticos
+    - mttr_d                        # MTTR: tempo médio de restabelecimento
+    - cumprimento_preventivas_3m    # cumprimento das preventivas no prazo, 3 meses
+    - backlog_corretivas            # corretivas em aberto no fim do mês
+    - reincidencia                  # nova corretiva no mesmo equipamento em até 30 dias
+    - custo_total
+  detalhe: true                     # true = os demais indicadores ficam numa seção "Detalhe", fechada; false = escondidos
+
+# técnicos em tempo integral (FTE) da manutenção: divisor de "OS por técnico" e "equipamentos por técnico".
+# 5 técnicos; o responsável pela administração não entra (não executa manutenção).
+tecnicos_fte: 5
+
+# mantenabilidade: prazo de restabelecimento (dias) por criticidade. Valores iniciais: definir com a equipe
+prazo_restabelecimento_dias: {ALTA: 2, MEDIA: 5, BAIXA: 10, SEM: 10}
+
+# OS com custo (peças + serviços) acima disto é tratada como erro de digitação: fica fora das contas e é listada
+custo_suspeito_os: 1000000
+
 # prazo para a preventiva ser fechada, contado da abertura (o Effort abre a OS pelo plano)
 preventiva_tolerancia_dias: 30
 
-# corretiva no mesmo equipamento até N dias depois de fechar a anterior conta como reincidência
+# reincidência: corretiva no mesmo equipamento até N dias depois de fechar a anterior
 reincidencia_dias: 30
 
 # TAGs coletivas (uma TAG para vários itens, ex. FLUXO2-0001 "fluxômetro O2 - diversos") não são um equipamento:
-# ficam fora da reincidência, dos rankings e da substituição. Conta como coletiva a TAG cujo nome contém um destes
+# ficam fora da reincidência e dos indicadores por equipamento. Conta como coletiva a TAG cujo nome contém um destes
 # termos, a que teve OS em pelo menos N setores, ou a listada aqui. (codigos_genericos de regras.yaml também.)
 tags_coletivas:
   termos: [DIVERSOS, GENERICO]
@@ -32,17 +57,24 @@ custo_hora_tecnico: 0
 # disponibilidade estimada: só equipamentos ativos com estas criticidades
 criticidades_disponibilidade: [ALTA]
 
-# causas que indicam problema de uso (orientam treinamento)
+# corretivas que não são falha confirmada do equipamento: ficam fora das falhas (MOTBF, falhas por unidade/ano,
+# confiabilidade). Erro de uso e fatores externos saem, como pede a contagem filtrada de falhas. Comparação sem acento
+# e sem diferença de maiúsculas; causa = a registrada na ocorrência, defeito = o relatado na abertura
+nao_falha:
+  causas: [ERRO OPERACIONAL, FALHA HUMANA, FATORES EXTERNOS, ACOMPANHAMENTO TECNICO, ROTINA, CALIBRACAO,
+           MANUTENCAO PREVENTIVA, INSTALACAO]
+  defeitos: [ATUALIZACAO, CALIBRACAO, DUVIDAS, INSTALACAO DE EQUIPAMENTO/ACESSORIO, DESINSTALACAO DE EQUIPAMENTO]
+
+# causas contadas como erro de uso
 causas_de_uso: [ERRO OPERACIONAL, FALHA HUMANA]
 
-# rankings (top equipamentos, modelos e candidatos à substituição)
-janela_ranking_meses: 12
+# tamanho da tabela "Onde as OS ficam paradas"
 ranking_tamanho: 15
-modelo_min_equipamentos: 3      # modelos com menos equipamentos ativos ficam fora do ranking por taxa
 
-# pontuação para substituição: cada critério vira percentil (0 a 1) e é somado com estes pesos
-substituicao_pesos:
-  corretivas: 0.4
-  custo: 0.3
-  reincidencias: 0.2
-  criticidade: 0.1
+# indicadores por equipamento e por modelo (painel/equipamentos.py): corretivas, MOTBF, MTTR, disponibilidade,
+# reincidência, custo e confiabilidade nos últimos N meses
+
+equipamentos:
+  janela_meses: 12
+  grafico_tamanho: 15        # equipamentos no gráfico de corretivas
+  modelo_min_unidades: 3     # modelos com menos unidades ativas ficam fora da tabela por modelo

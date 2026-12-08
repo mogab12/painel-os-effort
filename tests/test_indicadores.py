@@ -55,8 +55,8 @@ def test_tempos_usam_hora_do_detalhe_e_primeiro_servico():
                      ["1", "servico", "01/10/2026 14:00", "TÉCNICO", "", "", "00:30", "0,00"]],
                abertas=[["9", "Z-1", "M", "UTI", "PREVENTIVA", "01/10/2026", "2026-10-31T10:00:00"]])
     k, _ = calcular(b)
-    assert valor(k, "tempo_reparo_mediana_d") == pytest.approx(2.5)
-    assert valor(k, "tempo_primeiro_atendimento_h") == pytest.approx(6.0)   # a ocorrência leva a hora da abertura
+    assert valor(k, "mttr_d") == pytest.approx(2.5)
+    assert valor(k, "tempo_resposta_h") == pytest.approx(6.0)   # a ocorrência leva a hora da abertura
     assert valor(k, "qual_causa") == 1.0
 
 
@@ -137,3 +137,53 @@ def test_nunca_escreve_no_banco_de_origem(tmp_path):
     assert {"kpi_mensal", "kpi_ranking"} <= tabelas
     with pytest.raises(SystemExit):
         I.executar(origem, origem, tmp_path, 2, None, RAIZ / "indicadores.yaml", RAIZ / "regras.yaml")
+
+
+def test_tempos_sao_medias_e_mantenabilidade_usa_prazo_por_criticidade():
+    eq = [["A-1", "M", "Y", "F", "UTI", "ALTA", "SIM", "NÃO"], ["A-2", "M", "Y", "F", "UTI", "BAIXA", "SIM", "NÃO"]]
+    b = brutos(fech=[["1", "A-1", "M - Y (F)", "UTI", "CORRETIVA", "01/10/2026", "02/10/2026"],     # 1 dia, prazo 2
+                     ["2", "A-1", "M - Y (F)", "UTI", "CORRETIVA", "05/10/2026", "10/10/2026"],     # 5 dias, prazo 2
+                     ["3", "A-2", "M - Y (F)", "UTI", "CORRETIVA", "01/10/2026", "13/10/2026"]],    # 12 dias, prazo 10
+               abertas=[["9", "Z-1", "M", "UTI", "PREVENTIVA", "01/10/2026", "2026-11-25T09:00:00"]], equip=eq)
+    k, _ = calcular(b)
+    assert valor(k, "mttr_d") == pytest.approx((1 + 5 + 12) / 3)       # média, não mediana (5)
+    assert valor(k, "mantenabilidade") == pytest.approx(1 / 3)
+    assert valor(k, "mttr_d", "ALTA") == pytest.approx(3)
+
+
+def test_fluxo_carga_por_tecnico_e_custo_medio():
+    b = brutos(fech=[["1", "A-1", "M", "UTI", "CORRETIVA", "01/10/2026", "02/10/2026"],
+                     ["2", "A-2", "M", "UTI", "PREVENTIVA", "01/09/2026", "03/10/2026"],
+                     ["3", "A-3", "M", "UTI", "CORRETIVA", "02/10/2026", "04/10/2026"]],
+               ativ=[["1", "peca", "02/10/2026", "CABO", "", "", "1 UN", "300,00"],
+                     ["3", "peca", "04/10/2026", "CABO", "", "", "1 UN", "100,00"]],
+               abertas=[["9", "Z-1", "M", "UTI", "CORRETIVA", "20/10/2026", "2026-11-25T09:00:00"]])
+    cfg = {**CFG, "tecnicos_fte": 2}
+    k = I.indicadores_mes(I.preparar(b, REGRAS, cfg), "2026-10", cfg)
+    assert valor(k, "fluxo_os") == pytest.approx(3 / 3)               # abertas em out: 1, 3, 9; fechadas: 1, 2, 3
+    assert valor(k, "os_por_tecnico") == pytest.approx(3 / 2)
+    assert valor(k, "custo_medio_os") == pytest.approx(200)           # (300 + 100) ÷ 2 OS com custo
+
+
+def test_erro_de_uso_nao_conta_como_falha():
+    b = brutos(fech=[["1", "A-1", "M", "UTI", "CORRETIVA", "01/10/2026", "02/10/2026"],
+                     ["2", "A-1", "M", "UTI", "CORRETIVA", "05/10/2026", "06/10/2026"]],
+               ativ=[["2", "ocorrenciasolucionada", "05/10/2026 08:00", "X", "", "ERRO OPERACIONAL", "", ""]])
+    p = I.preparar(b, REGRAS, CFG)
+    assert p["os"].set_index("os")["falha"].to_dict() == {"1": True, "2": False}
+
+
+def test_relatorio_para_ia_so_tem_dados():
+    from painel.relatorio_ia import relatorio_ia
+    b = brutos(fech=[["1", "A-1", "M - Y (F)", "UTI", "CORRETIVA", "01/10/2026", "02/10/2026"]],
+               abertas=[["9", "Z-1", "M", "UTI", "CORRETIVA", "01/11/2026", "2026-11-25T09:00:00"]],
+               equip=[["A-1", "M", "Y", "F", "UTI", "ALTA", "SIM", "NÃO"]])
+    p = I.preparar(b, REGRAS, CFG)
+    kpis, rankings = I.calcular(p, ["2026-09", "2026-10"], CFG)
+    rk = pd.DataFrame([{"referencia": r, "ranking": n, "dados": df.to_json(orient="records", force_ascii=False)}
+                       for r, g in rankings.items() for n, df in g.items()])
+    md = relatorio_ia(kpis, rk, "2026-10", p["corte"] - pd.Timedelta(days=1), CFG).decode()
+    for secao in ("## Indicadores do mês", "## Série mensal", "## Modelos", "## Definições", "MTTR"):
+        assert secao in md
+    for palavra in ("recomend", "sugest", "deveria", "ruim"):
+        assert palavra not in md.lower()

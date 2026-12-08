@@ -21,14 +21,23 @@ import pandas as pd
 import yaml
 
 from . import config
+from .equipamentos import PADRAO as EQ_PADRAO
+from .equipamentos import para_leitura
+from .equipamentos import tabelas as tabelas_equipamentos
 from .regras import Regras, normalizar
 
 PADRAO = {
-    "metas": {}, "preventiva_tolerancia_dias": 30, "reincidencia_dias": 30, "custo_hora_tecnico": 0,
+    "metas": {}, "preventiva_tolerancia_dias": 30, "reincidencia_dias": 30, "tecnicos_fte": 0,
+    "prazo_restabelecimento_dias": {"ALTA": 2, "MEDIA": 5, "BAIXA": 10, "SEM": 10},
+    "nao_falha": {"causas": [], "defeitos": []}, "custo_hora_tecnico": 0,
     "criticidades_disponibilidade": ["ALTA"], "causas_de_uso": ["ERRO OPERACIONAL", "FALHA HUMANA"],
     "tags_coletivas": {"termos": ["DIVERSOS", "GENERICO"], "min_setores": 5, "incluir": []},
-    "janela_ranking_meses": 12, "ranking_tamanho": 15, "modelo_min_equipamentos": 3,
-    "substituicao_pesos": {"corretivas": 0.4, "custo": 0.3, "reincidencias": 0.2, "criticidade": 0.1},
+    "ranking_tamanho": 15,
+    "custo_suspeito_os": 1_000_000,
+    "painel": {"principais": ["disponibilidade_estimada", "mttr_d", "cumprimento_preventivas_3m",
+                              "backlog_corretivas", "reincidencia", "custo_total"],
+               "detalhe": True},
+    "equipamentos": EQ_PADRAO,
 }
 
 # id: (seção, nome, unidade)
@@ -39,15 +48,20 @@ INDICADORES = {
     "preventivas_abertas": ("Execução", "Preventivas abertas", "n"),
     "preventivas_fechadas": ("Execução", "Preventivas fechadas", "n"),
     "backlog_preventivas": ("Execução", "Preventivas em aberto no fim do mês", "n"),
-    "cumprimento_preventivas": ("Execução", "Preventivas cumpridas no prazo", "pct"),
-    "pct_corretivas": ("Execução", "Corretivas entre as OS fechadas (corretiva + preventiva)", "pct"),
-    "cobertura_plano": ("Execução", "Equip. de criticidade alta/média com plano (cadastro atual)", "pct"),
-    "tempo_primeiro_atendimento_h": ("Tempo", "Até o 1º serviço lançado (mediana)", "horas"),
-    "tempo_reparo_mediana_d": ("Tempo", "Tempo de reparo da corretiva (mediana)", "dias"),
-    "tempo_reparo_p90_d": ("Tempo", "Tempo de reparo: 90% fecham em até", "dias"),
+    "cumprimento_preventivas": ("Execução", "Cumprimento das preventivas no prazo", "pct"),
+    "cumprimento_preventivas_3m": ("Execução", "Cumprimento das preventivas no prazo (3 meses)", "pct"),
+    "pct_corretivas": ("Execução", "Índice de corretivas (corretivas ÷ corretivas + preventivas fechadas)", "pct"),
+    "fluxo_os": ("Execução", "Fluxo de OS (fechadas ÷ abertas)", "pct"),
+    "os_por_tecnico": ("Execução", "OS fechadas por técnico", "n1"),
+    "equipamentos_por_tecnico": ("Execução", "Equipamentos ativos por técnico (cadastro atual)", "n"),
+    "cobertura_plano": ("Execução", "Cobertura do plano de preventiva (criticidade alta/média, cadastro atual)", "pct"),
+    "tempo_resposta_h": ("Tempo", "Tempo médio de resposta", "horas"),
+    "mttr_d": ("Tempo", "MTTR (tempo médio de restabelecimento)", "dias"),
+    "ttr_p90_d": ("Tempo", "Restabelecimento: 90% em até", "dias"),
+    "mantenabilidade": ("Tempo", "Mantenabilidade (restabelecidas no prazo)", "pct"),
     "pendencia_dias": ("Tempo", "Dias parados em pendência", "dias"),
     "pct_pendencia_externa": ("Tempo", "Tempo em pendência que depende de fora da MEH", "pct"),
-    "reincidencia": ("Falhas", "Corretivas reincidentes", "pct"),
+    "reincidencia": ("Falhas", "Reincidência (30 dias)", "pct"),
     "pct_causa_uso": ("Falhas", "Corretivas por erro de uso", "pct"),
     "custo_pecas": ("Custos", "Peças", "R$"),
     "custo_servicos_externos": ("Custos", "Serviços externos lançados na OS", "R$"),
@@ -55,19 +69,18 @@ INDICADORES = {
     "custo_mao_de_obra": ("Custos", "Mão de obra (horas x custo-hora)", "R$"),
     "custo_contratos": ("Custos", "Contratos (rateio da vigência)", "R$"),
     "custo_total": ("Custos", "Custo total", "R$"),
-    "disponibilidade_estimada": ("Disponibilidade", "Disponibilidade estimada dos críticos", "pct"),
+    "custo_medio_os": ("Custos", "Custo médio por OS com custo lançado", "R$"),
+    "disponibilidade_estimada": ("Disponibilidade", "Disponibilidade dos críticos", "pct"),
+    "downtime_h": ("Disponibilidade", "Downtime dos críticos", "horas"),
     "disp_fonte_real": ("Disponibilidade", "Paradas medidas pelo registro de parada/retorno", "pct"),
     "qual_parada": ("Qualidade do dado", "Corretivas com parada e retorno preenchidos", "pct"),
     "qual_causa": ("Qualidade do dado", "Corretivas com causa registrada", "pct"),
     "qual_custo": ("Qualidade do dado", "Corretivas com algum custo lançado", "pct"),
 }
 SECOES = ["Execução", "Tempo", "Falhas", "Custos", "Disponibilidade", "Qualidade do dado"]
-RANKINGS = {"top_equipamentos": "Equipamentos com mais corretivas", "top_modelos": "Modelos com mais falhas",
-            "causas": "Causas das corretivas", "motivos_pendencia": "Onde as OS ficam paradas",
-            "substituicao": "Candidatos à substituição"}
+RANKINGS = {"causas": "Causas das corretivas", "motivos_pendencia": "Onde as OS ficam paradas"}
 ACOES = ("servico", "ocorrenciaservico")   # as ocorrências "solucionada" e simples levam a data da abertura (defeito relatado)
 OCORRENCIAS = ("ocorrenciaservico", "ocorrenciasolucionada", "ocorrencia")
-PESO_CRITICIDADE = {"ALTA": 1.0, "MEDIA": 0.5, "BAIXA": 0.0}
 
 ESQUEMA_TESTE = """
 DROP TABLE IF EXISTS kpi_mensal;
@@ -82,10 +95,20 @@ CREATE TABLE kpi_execucao (calculado_em TEXT, corte TEXT, relatorio TEXT, meses 
 
 # ---------- leitura ----------
 
+def _mesclar(padrao: dict, cfg: dict) -> dict:
+    """Junta o yaml com o padrão; nas seções com subchaves, o que faltar no yaml vem do padrão."""
+    r = dict(padrao)
+    for k, v in cfg.items():
+        r[k] = _mesclar(padrao[k], v) if isinstance(v, dict) and isinstance(padrao.get(k), dict) and k != "metas" else v
+    return r
+
+
 def carregar_cfg(caminho: str | Path) -> dict:
     p = Path(caminho)
     cfg = (yaml.safe_load(p.read_text(encoding="utf-8")) if p.exists() else None) or {}
-    return {**PADRAO, **cfg}
+    if "retorno_dias" in cfg and "reincidencia_dias" not in cfg:     # nome usado por um tempo
+        cfg["reincidencia_dias"] = cfg.pop("retorno_dias")
+    return _mesclar(PADRAO, cfg)
 
 
 def _dt(s: pd.Series) -> pd.Series:
@@ -112,6 +135,11 @@ def ler_banco(caminho: str | Path) -> dict[str, pd.DataFrame]:
     con = sqlite3.connect(f"file:{Path(caminho)}?mode=ro", uri=True)
     try:
         q = lambda sql: pd.read_sql_query(sql, con).astype("string")
+        # bancos antigos podem não ter as colunas novas do cadastro: vêm vazias
+        tem = {r[1] for r in con.execute("PRAGMA table_info(hist_equipamentos)")}
+        cols_eq = ", ".join(c if c in tem else f"NULL AS {c}" for c in (
+            "tag", "descricao", "modelo", "fabricante", "setor", "criticidade", "tem_plano", "tem_contrato", "situacao",
+            "inativo"))
         return {
             "fech": q("SELECT os, tag, equipamento, setor, tipo, abertura, fechamento FROM hist_os_fechadas"),
             "abertas": q("SELECT os, tag, equipamento, setor, tipo, abertura, lido_em FROM os_abertas"),
@@ -119,8 +147,7 @@ def ler_banco(caminho: str | Path) -> dict[str, pd.DataFrame]:
             "ativ": q("SELECT os, tipo, data, descricao, fechada_em, causa, quantidade, valor_total FROM os_atividades"
                       " WHERE tipo IN ('servico','servicoexterno','peca','pendenciaconcluida','pendencia',"
                       "'ocorrenciaservico','ocorrenciasolucionada','ocorrencia')"),
-            "equip": q("SELECT tag, descricao, modelo, fabricante, setor, criticidade, tem_plano, inativo"
-                       " FROM hist_equipamentos WHERE ate IS NULL"),
+            "equip": q(f"SELECT {cols_eq} FROM hist_equipamentos WHERE ate IS NULL"),
             "contratos": q("SELECT numero, fornecedor, vigencia_inicio, vigencia_fim, valor FROM hist_contratos"),
         }
     finally:
@@ -131,6 +158,9 @@ def preparar(brutos: dict[str, pd.DataFrame], regras: Regras, cfg: dict) -> dict
     """Monta as tabelas já tipadas que os indicadores usam. Tudo o que não depende do mês é feito aqui, uma vez."""
     fech, abertas, det, ativ = brutos["fech"], brutos["abertas"], brutos["det"], brutos["ativ"]
     equip = brutos["equip"].copy()
+    for c in ("tem_contrato", "situacao"):
+        if c not in equip:
+            equip[c] = pd.Series(pd.NA, index=equip.index, dtype="string")
     genericos = {normalizar(c) for c in regras.bruto.get("codigos_genericos", [])}
 
     so_abertas = abertas[~abertas["os"].isin(fech["os"])].drop(columns="lido_em").assign(fechamento="")
@@ -166,6 +196,12 @@ def preparar(brutos: dict[str, pd.DataFrame], regras: Regras, cfg: dict) -> dict
         index="os", columns="tipo", values="valor", aggfunc="sum", fill_value=0.0)
     for c in ("peca", "servicoexterno"):
         u[f"custo_{c}"] = u["os"].map(custo[c] if c in custo else pd.Series(dtype=float)).fillna(0.0)
+    # valor absurdo numa OS (erro de digitação, ex. R$ 24.673.160 no lugar de 24.673,16) fica fora das contas
+    lim = float(cfg.get("custo_suspeito_os") or 0)
+    custo_os = u["custo_peca"] + u["custo_servicoexterno"]
+    susp = custo_os >= lim if lim else pd.Series(False, index=u.index)
+    suspeitos = u.loc[susp, ["os", "tag", "equipamento"]].assign(valor=custo_os[susp])
+    u.loc[susp, ["custo_peca", "custo_servicoexterno"]] = 0.0
     horas = ativ[ativ["tipo"] == "servico"].assign(h=lambda x: _horas(x["quantidade"])).groupby("os")["h"].sum()
     u["horas"] = u["os"].map(horas).fillna(0.0)
     causas = ativ[ativ["tipo"].isin(OCORRENCIAS) & (ativ["causa"].fillna("") != "")]
@@ -173,8 +209,17 @@ def preparar(brutos: dict[str, pd.DataFrame], regras: Regras, cfg: dict) -> dict
     u["tem_causa"] = u["os"].isin(causas["os"])
     uso = {normalizar(c) for c in cfg["causas_de_uso"]}
     u["causa_uso"] = u["os"].isin(causas.loc[causas["causa"].map(normalizar).isin(uso), "os"])
+    # defeito relatado na abertura (ex. "ACESSÓRIO DANIFICADO", "VAZAMENTO")
+    oc = ativ[ativ["tipo"].isin(("ocorrenciasolucionada", "ocorrencia")) & (ativ["descricao"].fillna("").str.strip() != "")]
+    defeitos = oc.assign(descricao=oc["descricao"].str.strip().str.upper())[["os", "descricao"]].drop_duplicates()
+    # falha = corretiva que não tem causa nem defeito da lista nao_falha (acompanhamento, instalação, dúvidas...)
+    nf = cfg.get("nao_falha") or {}
+    nf_c, nf_d = ({normalizar(x) for x in nf.get(k) or []} for k in ("causas", "defeitos"))
+    nao = set(causas.loc[causas["causa"].map(normalizar).isin(nf_c), "os"]) | \
+        set(defeitos.loc[defeitos["descricao"].map(normalizar).isin(nf_d), "os"])
+    u["falha"] = (u["tipo"] == "CORRETIVA") & ~u["os"].isin(nao)
 
-    # reincidência: corretiva aberta até N dias depois de fechar outra corretiva no mesmo equipamento
+    # retorno: corretiva aberta até N dias depois de fechar outra corretiva no mesmo equipamento (não exige o mesmo defeito)
     cor = u[(u["tipo"] == "CORRETIVA") & u["tag_valida"] & u["abertura_dt"].notna()]
     esq = cor[["os", "tag", "abertura_dt"]].sort_values("abertura_dt")
     dir_ = (cor.dropna(subset=["fechamento_dt"])[["tag", "fechamento_dt"]]
@@ -200,12 +245,12 @@ def preparar(brutos: dict[str, pd.DataFrame], regras: Regras, cfg: dict) -> dict
 
     datas = [u["fechamento_dt"].max(), u["abertura_dt"].max(), pd.to_datetime(abertas["lido_em"], errors="coerce").max()]
     corte = max(x for x in datas if pd.notna(x)).normalize() + pd.Timedelta(days=1)  # exclusivo
-    modelos_ativos = (equip[equip["inativo"].fillna("") != "SIM"]
-                      .assign(modelo=lambda e: (e["descricao"] + " - " + e["modelo"] + " (" + e["fabricante"] + ")")
-                              .map(_chave_modelo)).groupby("modelo").size())
+    frota = (equip[(equip["inativo"].fillna("") != "SIM") & ~equip["tag"].isin(coletivas)]
+             .assign(modelo=lambda e: (e["descricao"] + " - " + e["modelo"] + " (" + e["fabricante"] + ")")
+                     .map(_chave_modelo))[["tag", "modelo", "setor"]])
     return {"os": u, "causas": causas, "pend": pend, "contratos": ct, "equip": equip, "corte": corte,
-            "modelos_ativos": modelos_ativos,
-            "coletivas": coletivas}
+            "modelos_ativos": frota.groupby("modelo").size(), "frota": frota, "defeitos": defeitos,
+            "custos_suspeitos": suspeitos, "coletivas": coletivas}
 
 
 # ---------- cálculo ----------
@@ -222,6 +267,15 @@ def _no(s: pd.Series, ini, fim) -> pd.Series:
 
 def _razao(n, d):
     return float(n) / float(d) if d else None
+
+
+def _ttr_dias(os_: pd.DataFrame) -> pd.Series:
+    """Tempo de restabelecimento em dias: parada -> retorno quando os dois estão preenchidos e coerentes;
+    senão abertura -> fechamento da OS."""
+    real = os_["parada_dt"].notna() & os_["funcionamento_dt"].notna() & (os_["funcionamento_dt"] >= os_["parada_dt"])
+    ini = os_["parada_dt"].where(real, os_["abertura_dt"])
+    fim = os_["funcionamento_dt"].where(real, os_["fechamento_dt"])
+    return ((fim - ini).dt.total_seconds() / 86400).clip(lower=0)
 
 
 def _uniao_horas(intervalos: pd.DataFrame) -> float:
@@ -259,8 +313,17 @@ def indicadores_mes(p: dict, ref: str, cfg: dict) -> pd.DataFrame:
     vencem = _no(venc, ini, fim)
     cumpridas = vencem & (prev["fechamento_dt"] <= venc)
     add("cumprimento_preventivas", _razao(cumpridas.sum(), vencem.sum()), cumpridas.sum(), vencem.sum())
+    # o mesmo em 3 meses: a abertura das preventivas em lote faz o valor de um mês só oscilar muito
+    vencem3 = _no(venc, ini - pd.DateOffset(months=2), fim)
+    cumpridas3 = vencem3 & (prev["fechamento_dt"] <= venc)
+    add("cumprimento_preventivas_3m", _razao(cumpridas3.sum(), vencem3.sum()), cumpridas3.sum(), vencem3.sum())
     fc_n, fp_n = _no(cor["fechamento_dt"], ini, fim).sum(), _no(prev["fechamento_dt"], ini, fim).sum()
     add("pct_corretivas", _razao(fc_n, fc_n + fp_n), fc_n, fc_n + fp_n)
+    # fluxo e carga: todas as OS (qualquer tipo) abertas e fechadas no mês
+    ab_n, fe_n = _no(u["abertura_dt"], ini, fim).sum(), _no(u["fechamento_dt"], ini, fim).sum()
+    add("fluxo_os", _razao(fe_n, ab_n), fe_n, ab_n)
+    fte = float(cfg.get("tecnicos_fte") or 0)
+    add("os_por_tecnico", fe_n / fte if fte else None, fe_n, fte or None)
 
     if ini >= p["corte"] - pd.DateOffset(months=2):
         # o cadastro de planos só existe como está hoje: este indicador só vale para os meses recentes
@@ -268,16 +331,23 @@ def indicadores_mes(p: dict, ref: str, cfg: dict) -> pd.DataFrame:
         alvo = e[(e["inativo"].fillna("") != "SIM") & e["criticidade"].isin(["ALTA", "MEDIA"])]
         com = (alvo["tem_plano"].fillna("") == "SIM").sum()
         add("cobertura_plano", _razao(com, len(alvo)), com, len(alvo))
+        if fte:
+            add("equipamentos_por_tecnico", len(p["frota"]) / fte, len(p["frota"]), fte)
 
-    # tempos das corretivas fechadas no mês
+    # tempos das corretivas fechadas no mês (médias, NBR 5462). TTR = parada -> retorno quando os dois estão
+    # preenchidos; senão abertura -> fechamento da OS
     fc = cor[_no(cor["fechamento_dt"], ini, fim)]
-    reparo = ((fc["fechamento_dt"] - fc["abertura_dt"]).dt.total_seconds() / 86400).clip(lower=0)
-    add("tempo_reparo_mediana_d", reparo.median(), None, reparo.count())
-    add("tempo_reparo_p90_d", reparo.quantile(0.9) if reparo.count() else None, None, reparo.count())
-    for c, r in reparo.groupby(fc["criticidade"]):
-        add("tempo_reparo_mediana_d", r.median(), None, r.count(), recorte=c)
-    atend = ((fc["primeira_acao_dt"] - fc["abertura_dt"]).dt.total_seconds() / 3600).clip(lower=0).dropna()
-    add("tempo_primeiro_atendimento_h", atend.median() if len(atend) else None, None, len(atend))
+    ttr = _ttr_dias(fc)
+    add("mttr_d", ttr.mean(), ttr.sum(), ttr.count())
+    add("ttr_p90_d", ttr.quantile(0.9) if ttr.count() else None, None, ttr.count())
+    for c, r in ttr.groupby(fc["criticidade"]):
+        add("mttr_d", r.mean(), r.sum(), r.count(), recorte=c)
+    prazos = cfg["prazo_restabelecimento_dias"]
+    prazo = fc["criticidade"].map(lambda c: prazos.get(c, prazos.get("SEM"))).astype(float)
+    no_prazo = int((ttr <= prazo).sum())
+    add("mantenabilidade", _razao(no_prazo, ttr.count()), no_prazo, ttr.count())
+    resp = ((fc["primeira_acao_dt"] - fc["abertura_dt"]).dt.total_seconds() / 3600).clip(lower=0).dropna()
+    add("tempo_resposta_h", resp.mean() if len(resp) else None, resp.sum(), len(resp))
 
     pend = p["pend"][_no(p["pend"]["fim"], ini, fim)]
     total_pend = pend["dias"].sum()
@@ -306,6 +376,8 @@ def indicadores_mes(p: dict, ref: str, cfg: dict) -> pd.DataFrame:
     add("custo_mao_de_obra", mao if cfg["custo_hora_tecnico"] else None)
     add("custo_contratos", contratos, None, int((sobrepoe > 0).sum()))
     add("custo_total", pecas + ext + mao + contratos)
+    com_custo = int(((fm["custo_peca"] + fm["custo_servicoexterno"]) > 0).sum())
+    add("custo_medio_os", (pecas + ext) / com_custo if com_custo else None, pecas + ext, com_custo)
 
     # disponibilidade estimada: tempo com corretiva aberta nos equipamentos críticos (pior caso), trocado pelo
     # intervalo parada -> retorno quando a OS tem os dois preenchidos
@@ -321,6 +393,7 @@ def indicadores_mes(p: dict, ref: str, cfg: dict) -> pd.DataFrame:
     parado_h = _uniao_horas(cc[["tag", "ini", "fim"]])
     total_h = len(criticos) * (fim - ini).total_seconds() / 3600
     add("disponibilidade_estimada", 1 - parado_h / total_h if total_h else None, parado_h, total_h)
+    add("downtime_h", parado_h, parado_h, len(criticos))
     add("disp_fonte_real", _razao(cc["real"].sum(), len(cc)), cc["real"].sum(), len(cc))
 
     n = len(fc)
@@ -334,35 +407,8 @@ def indicadores_mes(p: dict, ref: str, cfg: dict) -> pd.DataFrame:
 
 def rankings_mes(p: dict, ref: str, cfg: dict) -> dict[str, pd.DataFrame]:
     ini, fim, _ = janela(ref, p["corte"])
-    jan_ini = ini - pd.DateOffset(months=int(cfg["janela_ranking_meses"]) - 1)
     u, top = p["os"], int(cfg["ranking_tamanho"])
-    cor = u[(u["tipo"] == "CORRETIVA") & _no(u["abertura_dt"], jan_ini, fim)]
-    por_tag = (cor[cor["tag_valida"]].assign(custo=lambda x: x["custo_peca"] + x["custo_servicoexterno"])
-               .groupby("tag").agg(equipamento=("equipamento", "last"), setor=("setor", "last"),
-                                   criticidade=("criticidade", "last"), corretivas=("os", "count"),
-                                   reincidencias=("reincidente", "sum"), custo=("custo", "sum"),
-                                   ultima=("abertura_dt", "max")).reset_index())
     r = {}
-    r["top_equipamentos"] = (por_tag.sort_values(["corretivas", "custo"], ascending=False).head(top)
-                             .assign(ultima=lambda x: x["ultima"].dt.strftime("%d/%m/%Y"))
-                             .rename(columns={"tag": "TAG", "equipamento": "Equipamento", "setor": "Setor",
-                                              "criticidade": "Criticidade", "corretivas": "Corretivas",
-                                              "reincidencias": "Reincidências", "custo": "Custo (R$)",
-                                              "ultima": "Última corretiva"}))
-
-    meses = (fim - jan_ini).days / 365.25
-    mod = cor[cor["tag_valida"]].groupby("modelo").agg(corretivas=("os", "count"),
-                                                       equipamentos_com_falha=("tag", "nunique")).reset_index()
-    mod["ativos"] = mod["modelo"].map(p["modelos_ativos"]).fillna(0).astype(int)
-    mod = mod[mod["ativos"] >= int(cfg["modelo_min_equipamentos"])]
-    mod["por_equip_ano"] = mod["corretivas"] / mod["ativos"] / meses
-    mod["mtbf_dias"] = mod["ativos"] * meses * 365.25 / mod["corretivas"]
-    r["top_modelos"] = (mod.sort_values("por_equip_ano", ascending=False).head(top)
-                        .rename(columns={"modelo": "Modelo", "corretivas": "Corretivas",
-                                         "equipamentos_com_falha": "Equipamentos com falha",
-                                         "ativos": "Equipamentos ativos", "por_equip_ano": "Corretivas por equip./ano",
-                                         "mtbf_dias": "MTBF (dias)"}))
-
     fc = u[(u["tipo"] == "CORRETIVA") & _no(u["fechamento_dt"], ini, fim)]
     cs = p["causas"][p["causas"]["os"].isin(fc["os"])]["causa"].value_counts()
     r["causas"] = pd.DataFrame({"Causa": cs.index, "OS": cs.values,
@@ -373,29 +419,6 @@ def rankings_mes(p: dict, ref: str, cfg: dict) -> dict[str, pd.DataFrame]:
                               .sort_values("sum", ascending=False).head(top)
                               .rename(columns={"motivo": "Motivo", "quem": "Quem age", "count": "Pendências concluídas",
                                                "sum": "Dias (soma)", "median": "Dias (mediana)"}))
-
-    s = por_tag.copy()
-    pesos = cfg["substituicao_pesos"]
-    if not s.empty:
-        s["pontuacao"] = (pesos["corretivas"] * s["corretivas"].rank(pct=True)
-                          + pesos["custo"] * s["custo"].rank(pct=True)
-                          + pesos["reincidencias"] * s["reincidencias"].rank(pct=True)
-                          + pesos["criticidade"] * s["criticidade"].map(PESO_CRITICIDADE).fillna(0))
-        s = s[s["corretivas"] >= 3].sort_values("pontuacao", ascending=False).head(top)
-
-        def porque(l):
-            t = [f"{l['corretivas']} corretivas em {cfg['janela_ranking_meses']} meses"]
-            if l["reincidencias"]:
-                t.append(f"{int(l['reincidencias'])} reincidência{'s' if l['reincidencias'] > 1 else ''}")
-            if l["custo"] > 0:
-                t.append(f"R$ {l['custo']:,.0f} em peças/serviços".replace(",", "."))
-            if l["criticidade"] == "ALTA":
-                t.append("criticidade alta")
-            return "; ".join(t)
-        s["porque"] = s.apply(porque, axis=1) if len(s) else ""
-    r["substituicao"] = s.reindex(columns=["tag", "equipamento", "setor", "criticidade", "pontuacao", "porque"]).rename(
-        columns={"tag": "TAG", "equipamento": "Equipamento", "setor": "Setor", "criticidade": "Criticidade",
-                 "pontuacao": "Pontuação", "porque": "Por quê"})
     return {k: v.reset_index(drop=True) for k, v in r.items()}
 
 
@@ -406,7 +429,7 @@ def meses_ate(ref: str, n: int) -> list[str]:
 
 def calcular(p: dict, refs: list[str], cfg: dict) -> tuple[pd.DataFrame, dict[str, dict[str, pd.DataFrame]]]:
     kpis = pd.concat([indicadores_mes(p, r, cfg) for r in refs], ignore_index=True)
-    return kpis, {r: rankings_mes(p, r, cfg) for r in refs}
+    return kpis, {r: {**rankings_mes(p, r, cfg), **tabelas_equipamentos(p, r, cfg)} for r in refs}
 
 
 # ---------- saída ----------
@@ -420,7 +443,47 @@ def formatar(valor, unidade: str) -> str:
         return "R$ " + f"{valor:,.0f}".replace(",", ".")
     if unidade in ("dias", "horas"):
         return f"{valor:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".") + (" d" if unidade == "dias" else " h")
+    if unidade == "n1":
+        return f"{valor:,.1f}".replace(",", "X").replace(".", ",").replace("X", ".")
     return f"{valor:,.0f}".replace(",", ".")
+
+
+# sentido de "melhor": sobe = bom (maior) ou sobe = ruim (menor); os demais só dizem se subiu ou caiu
+MELHOR = {"cumprimento_preventivas": "maior", "cumprimento_preventivas_3m": "maior", "cobertura_plano": "maior",
+          "disponibilidade_estimada": "maior", "disp_fonte_real": "maior", "qual_parada": "maior",
+          "qual_causa": "maior", "qual_custo": "maior", "backlog_corretivas": "menor", "backlog_preventivas": "menor",
+          "tempo_resposta_h": "menor", "mttr_d": "menor", "ttr_p90_d": "menor",
+          "mantenabilidade": "maior", "fluxo_os": "maior", "downtime_h": "menor",
+          "pendencia_dias": "menor", "pct_pendencia_externa": "menor", "reincidencia": "menor",
+          "pct_causa_uso": "menor", "pct_corretivas": "menor"}
+NA_MEDIA = 0.02     # diferença relativa abaixo disso conta como "igual"
+MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+
+
+def mes_curto(ref: str) -> str:
+    return f"{MESES[int(ref[5:]) - 1]}/{ref[2:4]}"
+
+
+def comparar(ind: str, v, base) -> str:
+    """melhor | pior | igual | subiu | caiu | '' (sem base)."""
+    if v is None or base is None or pd.isna(v) or pd.isna(base):
+        return ""
+    d = v - base
+    if abs(d) <= NA_MEDIA * max(abs(base), 1e-9):
+        return "igual"
+    sentido = MELHOR.get(ind)
+    if not sentido:
+        return "subiu" if d > 0 else "caiu"
+    return "melhor" if (d > 0) == (sentido == "maior") else "pior"
+
+
+def media_anterior(serie: pd.Series, ref: str, n: int = 12):
+    antes = serie[serie.index < ref].dropna().tail(n)
+    return antes.mean() if len(antes) >= 3 else None
+
+
+def principais(cfg: dict) -> list[str]:
+    return [i for i in (cfg.get("painel") or {}).get("principais") or [] if i in INDICADORES]
 
 
 def situacao(ind: str, valor, cfg: dict) -> str:
@@ -453,23 +516,42 @@ def resumo(kpis: pd.DataFrame, ref: str, cfg: dict) -> pd.DataFrame:
 
 DEFINICOES = [
     ("Corretivas/preventivas abertas e fechadas", "OS do tipo, pela data de abertura ou de fechamento no mês."),
-    ("Em aberto no fim do mês", "OS abertas até o fim do mês e não fechadas até lá. Reconstruído pelas datas; OS "
-                                "canceladas ou excluídas do Effort não entram."),
-    ("Preventivas cumpridas no prazo", "Preventivas cujo prazo (abertura + tolerância de indicadores.yaml) vence no "
-                                       "mês; cumprida se fechada até o prazo."),
-    ("Até o 1º atendimento", "Da abertura da OS até o primeiro lançamento (serviço, ocorrência ou pendência). "
-                             "Corretivas fechadas no mês."),
-    ("Tempo de reparo", "Da abertura ao fechamento das corretivas fechadas no mês (inclui tempo parado em pendência)."),
+    ("Em aberto no fim do mês (backlog)", "OS abertas até o fim do mês e não fechadas até lá. Reconstruído pelas datas; "
+                                          "OS canceladas ou excluídas do Effort não entram."),
+    ("Cumprimento das preventivas no prazo", "Preventivas com vencimento no período (abertura + tolerância de "
+                                             "indicadores.yaml) concluídas até o vencimento ÷ preventivas com "
+                                             "vencimento no período. A versão de 3 meses soma o mês e os 2 anteriores."),
+    ("Índice de corretivas", "Corretivas fechadas ÷ (corretivas + preventivas fechadas) no mês."),
+    ("Fluxo de OS", "OS fechadas ÷ OS abertas no mês, todos os tipos. Acima de 100% o estoque de OS diminui."),
+    ("OS fechadas por técnico", "OS fechadas no mês ÷ técnicos FTE (tecnicos_fte em indicadores.yaml)."),
+    ("Equipamentos por técnico", "Equipamentos ativos com TAG própria ÷ técnicos FTE. Cadastro atual."),
+    ("TTR (tempo de restabelecimento)", "Parada → retorno ao funcionamento quando os dois estão preenchidos na OS; senão "
+                                        "abertura → fechamento da OS. Corretivas fechadas no mês."),
+    ("MTTR", "Média dos TTR (NBR 5462: tempo médio de restabelecimento). Inclui esperas por peça e fornecedor."),
+    ("Restabelecimento: 90% em até", "Percentil 90 dos TTR do mês: mostra a dispersão que a média esconde."),
+    ("Mantenabilidade", "Corretivas com TTR dentro do prazo da criticidade (prazo_restabelecimento_dias em "
+                        "indicadores.yaml) ÷ corretivas fechadas no mês."),
+    ("Tempo médio de resposta", "Média, nas corretivas fechadas no mês, da abertura até o primeiro serviço lançado."),
     ("Dias parados em pendência", "Pendências concluídas no mês; quem age vem de regras.yaml."),
-    ("Reincidência", "Corretiva aberta até N dias depois de fechar outra corretiva no mesmo equipamento."),
+    ("Reincidência", "Corretivas abertas até N dias (indicadores.yaml) depois de fechar outra corretiva no mesmo "
+                     "equipamento ÷ corretivas abertas no mês. Não exige o mesmo defeito."),
+    ("Falhas", "Corretivas menos as de causa ou defeito da lista nao_falha de indicadores.yaml (erro de uso, fatores "
+               "externos, acompanhamento, rotina, calibração, instalação, atualização, dúvidas)."),
     ("Custos", "Peças e serviços externos com valor lançado nas OS fechadas no mês; contratos rateados pelos dias de "
                "vigência; mão de obra só com custo-hora configurado."),
-    ("Disponibilidade estimada", "1 − horas paradas / horas do mês, nos equipamentos ativos de criticidade "
-                                 "configurada. Parado = intervalo parada→retorno quando preenchido; senão, todo o "
-                                 "tempo com corretiva aberta (pior caso)."),
-    ("MTBF (dias)", "Equipamentos ativos do modelo × período ÷ corretivas no período."),
-    ("Candidatos à substituição", "Percentil de corretivas, custo e reincidências nos últimos meses, mais o peso "
-                                  "da criticidade (pesos em indicadores.yaml). Exige pelo menos 3 corretivas."),
+    ("Custo médio por OS", "Peças + serviços externos ÷ OS fechadas no mês com algum custo lançado."),
+    ("Disponibilidade dos críticos", "1 − horas paradas ÷ horas do mês, nos equipamentos ativos das criticidades "
+                                     "configuradas. Parado = TTR de cada corretiva, sem contar duas vezes OS sobrepostas."),
+    ("Downtime dos críticos", "Soma das horas paradas usadas na disponibilidade."),
+    ("MOTBF (dias)", "Tempo de operação entre falhas: (dias da janela − dias parado) ÷ falhas. Por modelo e no parque, "
+                     "soma das unidades ativas. Janela de 12 meses até o fim do mês."),
+    ("MTTR por equipamento", "Média dos TTR das corretivas fechadas na janela de 12 meses."),
+    ("Disponibilidade por equipamento", "1 − dias parado ÷ dias da janela, sem contar duas vezes OS sobrepostas."),
+    ("Confiabilidade", "Equipamentos ativos sem falha na janela de 12 meses ÷ equipamentos ativos (por modelo e no "
+                       "parque)."),
+    ("Falhas por unidade/ano", "Falhas ÷ unidades ativas ÷ anos da janela."),
+    ("Custo de manutenção por equipamento", "Peças e serviços externos lançados nas OS. O que o contrato cobre não "
+                                            "aparece."),
 ]
 
 
@@ -498,6 +580,10 @@ def exportar_excel(arquivo: Path, kpis: pd.DataFrame, rankings: dict, ref: str, 
         recortes.to_excel(w, sheet_name="Recortes", index=False)
         for k, nome in RANKINGS.items():
             rankings[ref][k].to_excel(w, sheet_name=nome[:31], index=False)
+        eqs = rankings[ref].get("eq_equipamentos")
+        if eqs is not None and len(eqs):
+            para_leitura(eqs).to_excel(w, sheet_name="Equipamentos", index=False)
+            para_leitura(rankings[ref]["eq_modelos"]).to_excel(w, sheet_name="Modelos", index=False)
         pd.DataFrame(DEFINICOES, columns=["Indicador", "Como é calculado"]).to_excel(w, sheet_name="Definições", index=False)
 
         cab = PatternFill("solid", fgColor="E8EDF5")
@@ -521,7 +607,7 @@ def exportar_excel(arquivo: Path, kpis: pd.DataFrame, rankings: dict, ref: str, 
             ws = w.book[nome]
             for row in ws.iter_rows(min_row=2):
                 un = row[2].value if nome == "Série mensal" else INDICADORES.get(row[0].value, ("", "", "n"))[2]
-                fmt = {"pct": "0.0%", "R$": '"R$" #,##0', "dias": "0.0", "horas": "0.0"}.get(un, "#,##0")
+                fmt = {"pct": "0.0%", "R$": '"R$" #,##0', "dias": "0.0", "horas": "0.0", "n1": "0.0"}.get(un, "#,##0")
                 for c in row[3 if nome == "Série mensal" else 2:]:
                     c.number_format, c.alignment = fmt, Alignment(horizontal="right")
 
