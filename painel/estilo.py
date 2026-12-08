@@ -25,8 +25,13 @@ def css() -> str:
 html, body, .stApp { font-variant-numeric: tabular-nums; }
 .stApp { -webkit-tap-highlight-color: transparent; }
 button, [role="tab"], [role="radio"], summary, label { touch-action: manipulation; }
-.block-container { padding-top: 2rem; max-width: 1200px; overflow-x: hidden; }
-header[data-testid="stHeader"] { background: transparent; }
+.block-container { padding-top: 4.5rem; max-width: 1200px; overflow-x: hidden; }
+/* menu do topo fixo e opaco: o conteúdo rola por baixo sem aparecer através dele */
+header[data-testid="stHeader"] { position: fixed; top: 0; left: 0; right: 0; z-index: 999990;
+  height: auto; min-height: 4rem; box-shadow: 0 2px 6px rgba(0,0,0,.06); }
+/* a cor do tema fica no .stApp: passa por herança até o menu (funciona no claro e no escuro) */
+[data-testid="stAppViewContainer"], [data-testid="stAppViewContainer"] > div, header[data-testid="stHeader"] {
+  background-color: inherit !important; }
 
 h1, h2, h3 { font-weight: 600; letter-spacing: 0; text-wrap: balance; scroll-margin-top: 4rem; }
 .stApp h1 { font-size: 1.85rem !important; line-height: 1.2 !important; }
