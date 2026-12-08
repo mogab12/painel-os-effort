@@ -27,7 +27,7 @@ PEQUENAS = {"de", "da", "do", "das", "dos", "e"}
 COLUNAS_TABELA = {
     "facilidade": "Facilidade", "os": "OS", "codigo": "Código", "equipamento": "Equipamento",
     "setor": "Setor", "tipo": "Tipo", "ultima_pendencia": "Última pendência", "prazo_txt": "Prazo",
-    "acao_sugerida": "Ação sugerida", "responsavel": "Responsável",
+    "responsavel": "Responsável",
 }
 
 
@@ -157,7 +157,6 @@ def tabela(dados: pd.DataFrame, chave: str, mostrar_resp=True):
                  column_config={
                      "Prazo": st.column_config.TextColumn(width="medium",
                                                           help="Prazo de conclusão da pendência em aberto que vence primeiro"),
-                     "Ação sugerida": st.column_config.TextColumn(width="large"),
                  })
     st.download_button("Baixar CSV", dados.to_csv(index=False).encode("utf-8-sig"),
                        file_name=f"os_{chave}_{dt.date.today():%Y-%m-%d}.csv", mime="text/csv", key=f"csv-{chave}")

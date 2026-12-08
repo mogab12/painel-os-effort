@@ -59,20 +59,17 @@ def aba_historico(banco: Banco, alertas_yaml: Path):
     totais = json.loads(ultima["totais"] or "{}")
 
     st.caption(f"Último registro: referência {ultima['referencia']}, feito em "
-               f"{pd.to_datetime(ultima['fim']):%d/%m/%Y às %H:%M}. Os cadastros guardam também o que já saiu do Effort.")
+               f"{pd.to_datetime(ultima['fim']):%d/%m/%Y às %H:%M}")
     itens = list(NOMES.items())
     for linha in (itens[i:i + 4] for i in range(0, len(itens), 4)):
         for col, (e, nome) in zip(st.columns(4), linha):
             col.metric(nome, int((cad[e]["ate"].isna()).sum()))
     n_fech = int(cad["os_fechadas"]["ate"].isna().sum())
     if totais.get("os_com_detalhe", n_fech) < n_fech:
-        st.caption(f"Detalhe das OS fechadas (responsável, custos, atividades): {totais['os_com_detalhe']} de {n_fech} lidas. "
-                   "O restante é lido nos próximos registros.")
+        st.caption(f"Detalhe das OS fechadas lido: {totais['os_com_detalhe']} de {n_fech}")
 
     # ------------------------------------------------------------------ zip de pastas
     st.subheader("Pastas por equipamento")
-    st.caption("Um .zip com uma pasta por equipamento (TAG, descrição, modelo e patrimônio). Dentro, uma pasta por OS, "
-               "aberta ou fechada, com a OS completa e as pendências. Abra o indice.html no navegador.")
     zips = sorted(config.SNAPSHOTS.glob("*/historico_equipamentos_*.zip"))
     c1, c2 = st.columns([2, 1])
     if zips:
@@ -134,7 +131,7 @@ def aba_historico(banco: Banco, alertas_yaml: Path):
             if escolhida:
                 a = atividades[atividades["os"] == escolhida]
                 if a.empty:
-                    st.caption("O detalhe desta OS ainda não foi lido; ele entra num dos próximos registros.")
+                    st.caption("Detalhe não lido.")
                 else:
                     st.dataframe(a.assign(tipo=a["tipo"].map(lambda t: ATIVIDADES.get(t, t)))
                                  [["data", "tipo", "descricao", "fechada_em", "causa", "quantidade", "valor_total"]]
@@ -152,8 +149,6 @@ def aba_historico(banco: Banco, alertas_yaml: Path):
     c1, c2 = st.columns([1, 3])
     mes = c1.selectbox("Mês", meses, key="h-mes")
     doc = mudancas[mudancas["referencia"] == mes]
-    if mes == min(meses):
-        st.caption("No primeiro mês, todo o cadastro aparece como \"entrou\": é o início do registro.")
     resumo = (doc.drop_duplicates(["cadastro", "chave", "tipo"]).groupby(["cadastro", "tipo"]).size()
               .unstack(fill_value=0).reindex(columns=list(TIPOS), fill_value=0))
     resumo.index = [NOMES.get(i, i) for i in resumo.index]
@@ -171,8 +166,6 @@ def aba_historico(banco: Banco, alertas_yaml: Path):
     rel_c = relatorio_contratos(cad["contratos"], cad["equipamentos"], cfg, dt.date.today(),
                                 cad["contratos_equipamentos"] if len(cad["contratos_equipamentos"]) else None)
     rel_q = relatorio_qualidade(cad["equipamentos"], cad["planos"], cad["setores"], cad["fornecedores"], cad["contratos"], cfg)
-    st.caption("Limites em `alertas.yaml`. Contrato sem equipamentos vem do relatório \"Contratos com Fornecedores\" "
-               "(analítico) do Effort.")
     t1, t2 = st.tabs([f"Contratos ({len(rel_c)})", f"Qualidade do cadastro ({len(rel_q)})"])
     with t1:
         st.dataframe(rel_c.rename(columns={"chave": "Contrato / TAG", "descricao": "Descrição", "problema": "Problema"}),
