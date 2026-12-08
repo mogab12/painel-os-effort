@@ -113,19 +113,21 @@ Uma vez por mês (dia 1º, às 2h; `SNAPSHOT_CRON` no `.env`) o sistema guarda u
 
 ## Indicadores gerenciais mensais (em teste)
 
-Relatório mensal com indicadores de execução (preventivas e corretivas), tempos, falhas, custos, disponibilidade estimada e qualidade do dado, mais rankings (equipamentos e modelos com mais falhas, causas, onde as OS ficam paradas e candidatos à substituição). É calculado só com o que o registro mensal já guarda; não acessa o Effort.
+Relatório mensal com indicadores de execução (preventivas e corretivas), tempos, falhas, custos, disponibilidade estimada e qualidade do dado, as causas das corretivas e onde as OS ficam paradas, mais os indicadores por equipamento e modelo. É calculado só com o que o registro mensal já guarda; não acessa o Effort.
 
 Enquanto está em teste, roda só à mão e **nunca escreve no banco de produção**: copia `dados/painel.db` (aberto só para leitura) para `dados/teste/painel_teste.db` e grava ali os indicadores e o Excel do mês.
 
 ```bash
 python -m painel.indicadores --teste                  # 24 meses; relatório do último mês completo
 python -m painel.indicadores --teste --meses 36 --ref 2026-10
-INDICADORES_TESTE=true streamlit run app.py           # mostra a aba "Indicadores (teste)"
+INDICADORES_TESTE=true streamlit run app.py           # mostra as páginas "Indicadores (teste)" e "Equipamentos (teste)"
 ```
 
-Cada indicador aparece com a comparação com o mês anterior e com a média dos 12 meses anteriores (azul = melhorou, laranja = piorou, já considerando se subir é bom ou ruim), um mapa mês a mês de quando ficou melhor ou pior que a média e o gráfico de evolução com a variação de cada mês.
+A página de indicadores mostra os indicadores principais (`painel.principais` em `indicadores.yaml`; por padrão: disponibilidade dos críticos, MTTR, cumprimento das preventivas em 3 meses, corretivas em aberto, reincidência e custo total), cada um comparado com o mês anterior e com a média dos 12 meses anteriores, o mapa mês a mês e a evolução de um indicador. Os demais (fluxo de OS, OS e equipamentos por técnico, tempo médio de resposta, restabelecimento em 90%, mantenabilidade, downtime, custo médio por OS, qualidade do dado...) ficam na seção "Detalhe". Os tempos são médias (NBR 5462). O app só mostra dados: as definições ficam no Excel do mês e no arquivo "dados para análise por IA" (Markdown com indicadores, série mensal, equipamentos, modelos, causas, pendências e definições, sem nenhuma interpretação).
 
-Metas e parâmetros (tolerância da preventiva, janela de reincidência, custo-hora, TAGs coletivas, pesos da substituição) ficam em `indicadores.yaml`. As definições de cada indicador estão na aba "Definições" do Excel.
+A página "Equipamentos" (`painel/equipamentos.py`) mostra, nos últimos 12 meses, por equipamento e por modelo: corretivas (e as dos 12 meses anteriores), falhas, MOTBF, MTTR, downtime, disponibilidade, reincidência, custo de manutenção e confiabilidade (unidades sem falha).
+
+Metas e parâmetros ficam em `indicadores.yaml`: tolerância da preventiva, janela da reincidência, técnicos FTE (`tecnicos_fte`), prazos de restabelecimento por criticidade (mantenabilidade), o que não conta como falha (`nao_falha`: erro de uso, fatores externos, acompanhamento...), custo-hora, TAGs coletivas e a janela dos indicadores por equipamento. OS com custo acima de `custo_suspeito_os` (padrão R$ 1 milhão) ficam fora das contas e aparecem listadas.
 
 ## Manutenção
 
