@@ -1,0 +1,67 @@
+// Arquitetura do Painel MEH. Para gerar a imagem depois de editar:
+//   dot -Tsvg docs/arquitetura.dot -o docs/arquitetura.svg && dot -Tpng -Gdpi=110 docs/arquitetura.dot -o docs/arquitetura.png
+digraph painel {
+  rankdir=TB; newrank=true; nodesep=0.35; ranksep=0.45;
+  fontname="Helvetica"; fontsize=13;
+  node [fontname="Helvetica", fontsize=11, shape=box, style="rounded,filled", fillcolor="#FFFFFF", color="#8C8479", margin="0.14,0.06"];
+  edge [fontname="Helvetica", fontsize=9, color="#6E6A64", fontcolor="#4A4540", arrowsize=0.7];
+
+  effort [label="Effort\n(site da Globalthings)", shape=cylinder, fillcolor="#E8EDF5", color="#4A67A0"];
+
+  subgraph cluster_coleta {
+    label="1. Coleta (só leitura no Effort)"; style="rounded,filled"; fillcolor="#F6F2EA"; color="#D9D2C5";
+    agendador [label="agendador.py\nhorários (cron)\ntambém dispara emails.py"];
+    coletar   [label="coletar.py + coletor.py\nOS abertas e pendentes\n(dias úteis, 7h e 13h)"];
+    snapshot  [label="snapshot.py\nregistro mensal, dia 1º\n(cadastros + OS fechadas)"];
+  }
+
+  subgraph cluster_dados {
+    label="2. Dados (pasta dados/, fora do git)"; style="rounded,filled"; fillcolor="#EEF3EA"; color="#CFDCC6";
+    banco  [label="banco.py\n↓\npainel.db (SQLite)", shape=box];
+    pastas [label="pastas.py + diff.py\nsnapshots/AAAA-MM/\nzip de pastas, mudanças"];
+    teste  [label="painel_teste.db\ncópia + indicadores\n(painel.indicadores --teste)", shape=box];
+  }
+
+  subgraph cluster_calculo {
+    label="3. Regras e cálculos"; style="rounded,filled"; fillcolor="#F2EEF5"; color="#DAD0E2";
+    regras      [label="regras.py\n← regras.yaml\nquem age, facilidade, prazo"];
+    indicadores [label="indicadores.py + equipamentos.py\n← indicadores.yaml\nKPIs mensais e por equipamento"];
+    alertas     [label="alertas.py\n← alertas.yaml\ncontratos e qualidade do cadastro"];
+  }
+
+  subgraph cluster_saidas {
+    label="4. O que a equipe vê"; style="rounded,filled"; fillcolor="#FBF1E6"; color="#EBD5BC";
+    app     [label="app.py\nmenu + senha", fillcolor="#4A67A0", fontcolor="#FFFFFF", color="#4A67A0"];
+    fila    [label="Fila de OS\npaginas/fila.py"];
+    ind     [label="Indicadores\naba_indicadores.py"];
+    equip   [label="Equipamentos\naba_equipamentos.py"];
+    hist    [label="Histórico\naba_historico.py"];
+    emails  [label="emails.py\n← emails.yaml\naviso de pendência vencida"];
+    arquivos[label="Excel do mês\nMarkdown para IA\nzip de pastas", shape=note, fillcolor="#FFFFFF"];
+  }
+
+  agendador -> coletar;
+  agendador -> snapshot;
+  effort -> coletar;
+  effort -> snapshot;
+  coletar  -> banco;
+  snapshot -> banco;
+  snapshot -> pastas;
+  banco -> regras;
+  regras -> fila;
+  regras -> emails;
+  banco -> teste [style=dashed];
+  teste -> indicadores [dir=both, arrowtail=none];
+  indicadores -> ind;
+  indicadores -> equip;
+  banco -> alertas -> hist;
+  pastas -> hist;
+  ind -> arquivos [style=dotted];
+  hist -> arquivos [style=dotted];
+  app -> fila; app -> ind; app -> equip; app -> hist;
+
+  { rank=same; agendador; coletar; snapshot; }
+  { rank=same; banco; pastas; teste; }
+  { rank=same; regras; alertas; indicadores; }
+  { rank=same; fila; hist; ind; equip; emails; }
+}
