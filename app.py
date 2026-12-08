@@ -24,5 +24,6 @@ if config.SENHA_PAINEL:
 paginas = [st.Page("paginas/fila.py", title="Fila de OS", icon=":material/assignment:", default=True)]
 if config.INDICADORES_TESTE:
     paginas.append(st.Page("paginas/indicadores.py", title="Indicadores (teste)", icon=":material/monitoring:"))
+    paginas.append(st.Page("paginas/equipamentos.py", title="Equipamentos (teste)", icon=":material/build:"))
 paginas.append(st.Page("paginas/historico.py", title="Histórico do Effort", icon=":material/history:"))
 st.navigation(paginas, position="top").run()

@@ -57,3 +57,6 @@ def test_navegacao_entre_as_partes(tmp_path, monkeypatch):
     at.switch_page("paginas/indicadores.py").run()
     assert not at.exception, at.exception
     assert at.title[0].value == "Indicadores gerenciais"
+    at.switch_page("paginas/equipamentos.py").run()
+    assert not at.exception, at.exception
+    assert at.title[0].value == "Equipamentos"

@@ -1,10 +1,12 @@
 """Página "Indicadores (teste)": relatório gerencial mensal calculado por painel/indicadores.py.
 
 Só aparece com INDICADORES_TESTE=true e lê apenas o banco de teste (dados/teste/painel_teste.db).
-Cada indicador é comparado com o mês anterior e com a média dos 12 meses anteriores; azul = melhorou,
-laranja = piorou (o sentido de "melhor" de cada indicador está em MELHOR)."""
+Mostra os indicadores principais (indicadores.yaml, painel.principais);
+os demais ficam numa seção de detalhe, fechada. Cada indicador é comparado com o mês anterior e com a média dos
+12 meses anteriores; azul = melhorou, laranja = piorou (o sentido de "melhor" de cada indicador está em MELHOR)."""
 from __future__ import annotations
 
+import functools
 import html
 import json
 import sqlite3
@@ -15,29 +17,14 @@ import streamlit as st
 
 from . import config
 from .estilo import paleta
-from .indicadores import INDICADORES, RANKINGS, SECOES, carregar_cfg, exportar_excel, formatar, situacao
+from .indicadores import (INDICADORES, MELHOR, RANKINGS, SECOES, carregar_cfg, exportar_excel, formatar, mes_curto,
+                          media_anterior, principais, situacao)
+from .indicadores import comparar as leitura
+from .relatorio_ia import relatorio_ia
 
 P = paleta()
 FONTE = "'Source Sans 3', 'Segoe UI', sans-serif"
-MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
-
-# sentido de "melhor": sobe = bom (maior) ou sobe = ruim (menor); os demais só mostram se subiu ou caiu
-MELHOR = {"cumprimento_preventivas": "maior", "cobertura_plano": "maior", "disponibilidade_estimada": "maior",
-          "disp_fonte_real": "maior", "qual_parada": "maior", "qual_causa": "maior", "qual_custo": "maior",
-          "backlog_corretivas": "menor", "backlog_preventivas": "menor", "tempo_primeiro_atendimento_h": "menor",
-          "tempo_reparo_mediana_d": "menor", "tempo_reparo_p90_d": "menor", "pendencia_dias": "menor",
-          "pct_pendencia_externa": "menor", "reincidencia": "menor", "pct_causa_uso": "menor",
-          "pct_corretivas": "menor"}
-UNIDADE_ROTULO = {"pct": "%", "dias": "dias", "horas": "h", "R$": "R$", "n": "nº"}
-NOTAS = {
-    "Tempo": "Tempo de reparo vai da abertura ao fechamento e inclui o tempo parado em pendência.",
-    "Custos": "Só entra o que tem valor lançado na OS. Mão de obra aparece quando `custo_hora_tecnico` for "
-              "preenchido em indicadores.yaml.",
-    "Disponibilidade": "Estimativa de pior caso: sem parada/retorno preenchidos, conta todo o tempo com corretiva "
-                       "aberta como parado. Fica mais exata à medida que a equipe preenche esses campos.",
-}
-NA_MEDIA = 0.02   # diferença relativa abaixo disso conta como "igual"
-
+UNIDADE_ROTULO = {"pct": "%", "dias": "dias", "horas": "h", "R$": "R$", "n": "nº", "n1": "nº"}
 
 @st.cache_data(show_spinner=False)
 def _ler(caminho: str, mtime: float):
@@ -52,24 +39,7 @@ def _ler(caminho: str, mtime: float):
     return kpis, rk, exe, tot
 
 
-def mes_curto(ref: str) -> str:
-    return f"{MESES[int(ref[5:]) - 1]}/{ref[2:4]}"
-
-
 # ---------- comparação ----------
-
-def leitura(ind: str, v, base) -> str:
-    """melhor | pior | igual | subiu | caiu | '' (sem base)."""
-    if v is None or base is None or pd.isna(v) or pd.isna(base):
-        return ""
-    d = v - base
-    if abs(d) <= NA_MEDIA * max(abs(base), 1e-9):
-        return "igual"
-    sentido = MELHOR.get(ind)
-    if not sentido:
-        return "subiu" if d > 0 else "caiu"
-    return "melhor" if (d > 0) == (sentido == "maior") else "pior"
-
 
 def diferenca(v, base, un: str) -> str:
     d = v - base
@@ -77,11 +47,6 @@ def diferenca(v, base, un: str) -> str:
     if un == "pct":
         return f"{sinal}{abs(d) * 100:.1f}".replace(".", ",") + " p.p."
     return sinal + formatar(abs(d), un)
-
-
-def media_anterior(serie: pd.Series, ref: str, n: int = 12):
-    antes = serie[serie.index < ref].dropna().tail(n)
-    return antes.mean() if len(antes) >= 3 else None
 
 
 def chip(ind: str, v, base, un: str, rotulo: str, dica: str) -> str:
@@ -150,9 +115,8 @@ def cartao(ind: str, tot: pd.DataFrame, ref: str, anterior: str | None, cfg: dic
 def legenda_comparacao() -> str:
     return (f'<div class="leg-cmp"><span><i style="background:{P["melhor"]}"></i>melhorou</span>'
             f'<span><i style="background:{P["pior"]}"></i>piorou</span>'
-            f'<span><i style="background:{P["neutro_cmp"]}"></i>igual, ou indicador sem "melhor" definido (só subiu ▲ ou caiu ▼)</span>'
-            '<span class="suave">Linha: últimos 13 meses · tracejado: média dos 12 meses anteriores · '
-            'ponto: o mês</span></div>')
+            f'<span><i style="background:{P["neutro_cmp"]}"></i>igual ou sem sentido definido</span>'
+            '<span class="suave">linha: 13 meses · tracejado: média 12 meses anteriores</span></div>')
 
 
 # ---------- gráficos ----------
@@ -176,11 +140,11 @@ def curto(v, un: str) -> str:
     return f"{v:,.0f}".replace(",", ".")
 
 
-def mapa_comparacao(tot: pd.DataFrame, ref: str, meses: list[str]) -> alt.Chart | None:
+def mapa_comparacao(tot: pd.DataFrame, ref: str, meses: list[str], inds: list[str] | None = None) -> alt.Chart | None:
     """Uma linha por indicador e uma coluna por mês; a cor diz se o mês foi melhor ou pior que a média do período."""
     janela = [m for m in meses if m <= ref][-12:]
     linhas = []
-    for ind in INDICADORES:
+    for ind in inds or INDICADORES:
         if ind not in MELHOR or ind not in tot.index:
             continue
         s = tot.loc[ind, janela]
@@ -273,97 +237,107 @@ def evolucao(ind: str, tot: pd.DataFrame, ref: str, cfg: dict) -> alt.VConcatCha
 
 # ---------- página ----------
 
-def aba_indicadores():
-    st.warning("**Versão de teste.** Números para validar com a equipe; ainda não são oficiais.", icon=":material/science:")
+def ler_teste():
+    """Lê o banco de teste ou mostra o aviso de que ainda não há cálculo. Devolve None se não houver dados."""
     banco = config.BANCO_TESTE
     if not banco.exists():
         st.info("Ainda não há indicadores calculados. Rode `python -m painel.indicadores --teste`.")
-        return
+        return None
     try:
         kpis, rk, exe, tot = _ler(str(banco), banco.stat().st_mtime)
     except Exception:
         st.info("O banco de teste ainda não tem indicadores. Rode `python -m painel.indicadores --teste`.")
-        return
-    cfg = carregar_cfg(config.INDICADORES)
-    meses = sorted(kpis["referencia"].unique())
+        return None
+    return kpis, rk, exe, tot
+
+
+def escolher_mes(meses: list[str], exe: dict, chave: str) -> tuple[str, pd.Timestamp]:
     corte = pd.Timestamp(exe["corte"])
     c1, c2 = st.columns([1, 3])
-    ref = c1.selectbox("Mês do relatório", meses[::-1], index=meses[::-1].index(exe["relatorio"]),
+    ref = c1.selectbox("Mês do relatório", meses[::-1], index=meses[::-1].index(exe["relatorio"]), key=chave,
                        format_func=lambda m: f"{m[5:]}/{m[:4]}" + (" (parcial)" if m == corte.strftime("%Y-%m") else ""))
-    c2.caption(f"Dados do Effort até {corte:%d/%m/%Y}. Calculado em {exe['calculado_em'][:16].replace('T', ' ')}. "
-               f"Metas em indicadores.yaml.")
+    c2.caption(f"Dados do Effort até {corte:%d/%m/%Y} · calculado em {exe['calculado_em'][:16].replace('T', ' ')}")
+    return ref, corte
+
+
+def aba_indicadores():
+    st.warning("**Versão de teste.**", icon=":material/science:")
+    dados = ler_teste()
+    if dados is None:
+        return
+    kpis, rk, exe, tot = dados
+    banco = config.BANCO_TESTE
+    cfg = carregar_cfg(config.INDICADORES)
+    meses = sorted(kpis["referencia"].unique())
+    ref, corte = escolher_mes(meses, exe, "mes_indicadores")
     anterior = meses[meses.index(ref) - 1] if meses.index(ref) else None
+    princ = [i for i in principais(cfg) if i in tot.index]
+    resto = [i for i in INDICADORES if i in tot.index and i not in princ and pd.notna(tot.at[i, ref])]
 
-    # resumo: quantos melhoraram e pioraram
-    vs_ant = [leitura(i, tot.at[i, ref], tot.at[i, anterior]) for i in MELHOR if i in tot.index and anterior]
-    vs_med = [leitura(i, tot.at[i, ref], media_anterior(tot.loc[i], ref)) for i in MELHOR if i in tot.index]
-    fora = [INDICADORES[i][1] for i in tot.index if i in INDICADORES and situacao(i, tot.at[i, ref], cfg) == "Fora da meta"]
-    st.markdown(
-        f'<p class="faixa-titulo">Em {mes_curto(ref)}, comparado a {mes_curto(anterior) if anterior else "—"}: '
-        f'<b style="color:{P["melhor"]}">▲ {vs_ant.count("melhor")} melhoraram</b> e '
-        f'<b style="color:{P["pior"]}">▼ {vs_ant.count("pior")} pioraram</b>. Comparado à média dos 12 meses anteriores: '
-        f'{vs_med.count("melhor")} melhores e {vs_med.count("pior")} piores. '
-        f'<b>{len(fora)}</b> fora da meta.</p>', unsafe_allow_html=True)
-    if fora:
-        st.caption("Fora da meta: " + "; ".join(fora) + ".")
+    if config.INDICADORES_TESTE and (rk["ranking"] == "eq_equipamentos").any():
+        st.page_link("paginas/equipamentos.py", label="Equipamentos e modelos",
+                     icon=":material/arrow_forward:")
+
+    # os principais
+    st.subheader("Indicadores principais")
+    vs_ant = [leitura(i, tot.at[i, ref], tot.at[i, anterior]) for i in princ if anterior]
+    fora = [INDICADORES[i][1] for i in princ if situacao(i, tot.at[i, ref], cfg) == "Fora da meta"]
+    st.caption(f"vs {mes_curto(anterior) if anterior else '—'}: {vs_ant.count('melhor')} melhoraram · "
+               f"{vs_ant.count('pior')} pioraram · {len(fora)} de {len(princ)} fora da meta")
     st.markdown(legenda_comparacao(), unsafe_allow_html=True)
-
-    for secao in SECOES:
-        inds = [i for i, (s, _, _) in INDICADORES.items() if s == secao and i in tot.index and pd.notna(tot.at[i, ref])]
-        if not inds:
-            continue
-        st.subheader(secao)
-        st.markdown('<div class="kpis">' + "".join(cartao(i, tot, ref, anterior, cfg) for i in inds) + "</div>",
-                    unsafe_allow_html=True)
-        if secao in NOTAS:
-            st.caption(NOTAS[secao])
-        if secao == "Tempo":
-            rec = kpis[(kpis["referencia"] == ref) & (kpis["indicador"] == "pendencia_dias") & (kpis["recorte"] != "total")]
-            if not rec.empty and rec["valor"].sum():
-                tot_p = rec["valor"].sum()
-                st.caption("Dias em pendência por quem age: " + " · ".join(
-                    f"{r.recorte} {r.valor / tot_p * 100:.0f}%" for r in rec.sort_values("valor", ascending=False).itertuples()))
+    st.markdown('<div class="kpis">' + "".join(cartao(i, tot, ref, anterior, cfg) for i in princ
+                                               if pd.notna(tot.at[i, ref])) + "</div>", unsafe_allow_html=True)
+    sus = rk[(rk["referencia"] == ref) & (rk["ranking"] == "eq_custos_suspeitos")]["dados"]
+    sus = pd.DataFrame(json.loads(sus.iloc[0])) if not sus.empty else pd.DataFrame()
+    if not sus.empty:
+        st.caption(("Excluídas por valor acima de " + formatar(cfg["custo_suspeito_os"], "R$") + ": " + "; ".join(
+            f"OS {r.os} ({r.tag}) {formatar(r.valor, 'R$')}" for r in sus.itertuples())).replace("$", "\\$"))
 
     st.subheader("Melhorou ou piorou, mês a mês")
-    st.caption("Cada célula compara o mês com a média do próprio indicador nos 12 meses mostrados: quanto mais forte a "
-               "cor, mais longe da média. O mês do relatório tem contorno. Passe o mouse para ver valor e média.")
-    st.markdown(f'<div class="leg-cmp"><span><i style="background:linear-gradient(90deg,{P["pior"]},{P["neutro_cmp"]},'
-                f'{P["melhor"]})"></i>pior que a média ← na média → melhor que a média</span></div>',
-                unsafe_allow_html=True)
-    mapa = mapa_comparacao(tot, ref, meses)
+    legenda_mapa = (f'<div class="leg-cmp"><span><i style="background:linear-gradient(90deg,{P["pior"]},{P["neutro_cmp"]},'
+                    f'{P["melhor"]})"></i>pior que a média ← na média → melhor que a média</span></div>')
+    st.markdown(legenda_mapa, unsafe_allow_html=True)
+    mapa = mapa_comparacao(tot, ref, meses, princ)
     if mapa is not None:
         st.altair_chart(mapa, width="stretch")
 
-    st.subheader("Evolução de um indicador")
-    opcoes = [i for i in INDICADORES if i in tot.index and tot.loc[i].notna().sum() > 1]
-    ind = st.selectbox("Indicador", opcoes, format_func=lambda i: f"{INDICADORES[i][0]} · {INDICADORES[i][1]}",
-                       index=opcoes.index("cumprimento_preventivas") if "cumprimento_preventivas" in opcoes else 0)
-    st.altair_chart(evolucao(ind, tot, ref, cfg), width="stretch")
-    st.caption("Em cima: o valor de cada mês (ponto azul = melhorou em relação ao mês anterior, laranja = piorou), a média "
-               "dos 12 meses anteriores (tracejado) e a meta (pontilhado). Embaixo: quanto mudou de um mês para o outro.")
+    if cfg["painel"].get("detalhe", True) and resto:
+        with st.expander(f"Detalhe: os outros {len(resto)} indicadores", icon=":material/table_rows:"):
+            for secao in SECOES:
+                inds = [i for i in resto if INDICADORES[i][0] == secao]
+                if not inds:
+                    continue
+                st.markdown(f"**{secao}**")
+                st.markdown('<div class="kpis">' + "".join(cartao(i, tot, ref, anterior, cfg) for i in inds) + "</div>",
+                            unsafe_allow_html=True)
+                if secao == "Tempo":
+                    rec = kpis[(kpis["referencia"] == ref) & (kpis["indicador"] == "pendencia_dias")
+                               & (kpis["recorte"] != "total")]
+                    if not rec.empty and rec["valor"].sum():
+                        tot_p = rec["valor"].sum()
+                        st.caption("Dias em pendência por quem age: " + " · ".join(
+                            f"{r.recorte} {r.valor / tot_p * 100:.0f}%"
+                            for r in rec.sort_values("valor", ascending=False).itertuples()))
+            st.markdown("**Mês a mês, todos os indicadores**")
+            st.markdown(legenda_mapa, unsafe_allow_html=True)
+            mapa_todos = mapa_comparacao(tot, ref, meses, [i for i in INDICADORES if i not in princ])
+            if mapa_todos is not None:
+                st.altair_chart(mapa_todos, width="stretch")
 
-    st.subheader("Rankings")
+    st.subheader("Evolução de um indicador")
+    opcoes = [i for i in princ + [i for i in INDICADORES if i not in princ] if i in tot.index and tot.loc[i].notna().sum() > 1]
+    ind = st.selectbox("Indicador", opcoes, index=0,
+                       format_func=lambda i: ("★ " if i in princ else "") + f"{INDICADORES[i][0]} · {INDICADORES[i][1]}")
+    st.altair_chart(evolucao(ind, tot, ref, cfg), width="stretch")
+
+    st.subheader("Causas e pendências")
     rk_ref = rk[rk["referencia"] == ref].set_index("ranking")["dados"]
     abas = st.tabs([RANKINGS[k] for k in RANKINGS])
-    formatos = {"Custo (R$)": st.column_config.NumberColumn(format="R$ %.0f"),
-                "% das corretivas com causa": st.column_config.NumberColumn(format="percent"),
-                "Corretivas por equip./ano": st.column_config.NumberColumn(format="%.1f"),
-                "MTBF (dias)": st.column_config.NumberColumn(format="%.0f"),
+    formatos = {"% das corretivas com causa": st.column_config.NumberColumn(format="percent"),
                 "Dias (soma)": st.column_config.NumberColumn(format="%.0f"),
-                "Dias (mediana)": st.column_config.NumberColumn(format="%.1f"),
-                "Pontuação": st.column_config.ProgressColumn(min_value=0, max_value=1, format="%.2f"),
-                "Por quê": st.column_config.TextColumn(width="large")}
-    janela = f"últimos {cfg['janela_ranking_meses']} meses até {ref[5:]}/{ref[:4]}"
-    legendas = {"top_equipamentos": f"Corretivas abertas nos {janela}. TAGs coletivas ficam de fora.",
-                "top_modelos": f"Corretivas por equipamento ativo do modelo, nos {janela}; só modelos com pelo menos "
-                               f"{cfg['modelo_min_equipamentos']} equipamentos.",
-                "causas": "Causa registrada nas corretivas fechadas no mês.",
-                "motivos_pendencia": "Pendências concluídas no mês, por motivo; quem age vem de regras.yaml.",
-                "substituicao": f"Pontuação de 0 a 1 pelos {janela}: corretivas, custo, reincidências e criticidade "
-                                "(pesos em indicadores.yaml). Lista para análise, não decisão automática."}
+                "Dias (mediana)": st.column_config.NumberColumn(format="%.1f")}
     for aba, k in zip(abas, RANKINGS):
         with aba:
-            st.caption(legendas[k])
             df = pd.DataFrame(json.loads(rk_ref.get(k, "[]")))
             st.dataframe(df, hide_index=True, width="stretch", column_config=formatos)
 
@@ -375,5 +349,9 @@ def aba_indicadores():
                         for r, g in rk.groupby("referencia")}
             exportar_excel(arquivo, kpis, rankings, ref, cfg, corte + pd.Timedelta(days=1))
         return arquivo.read_bytes()
-    st.download_button("Baixar relatório do mês (Excel)", _excel, file_name=arquivo.name, icon=":material/download:",
+    c1, c2 = st.columns(2)
+    c1.download_button("Baixar relatório do mês (Excel)", _excel, file_name=arquivo.name, icon=":material/download:",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    c2.download_button("Baixar dados para análise por IA (Markdown)",
+                       functools.partial(relatorio_ia, kpis, rk, ref, corte, cfg),
+                       file_name=f"dados_engenharia_clinica_{ref}.md", icon=":material/description:", mime="text/markdown")
