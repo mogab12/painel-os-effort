@@ -7,3 +7,6 @@ __pycache__/
 .vscode/
 .claude/
 destinatarios.yaml
+
+# documentos internos (requisitos para a TI etc.): ficam fora do repositório
+docs/*.docx

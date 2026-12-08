@@ -4,9 +4,9 @@ fechada) e, dentro de cada OS, as pendências. Tudo em páginas HTML que abrem n
     historico_2026-11/
         LEIA-ME.txt
         indice.html                                   todos os equipamentos, com busca
-        GASTR-0009 - GASTROSCOPIO - EG-590WR - PAT 12345/
+        ENDO-0001 - ENDOSCOPIO - MODELO-E - PAT 12345/
             equipamento.html                          ficha, mudanças no cadastro, lista das OS
-            2025-04-01 OS 202500535 CORRETIVA (fechada)/
+            2025-04-01 OS 202500001 CORRETIVA (fechada)/
                 OS.html                               datas, quem abriu, técnico, defeito, causa, serviço,
                                                       mão de obra, materiais com preço, serviços externos, custos
                 pendencias/
